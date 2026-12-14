@@ -1,5 +1,6 @@
 import type { Gesture } from '../network/types'
-import { smooth, type AvatarPose } from './pose'
+import { clamp, smooth, type AvatarPose } from './pose'
+import { lidClosure } from './idle'
 export const gestures: Record<Gesture, string> = {
   nod: '点头',
   shake: '摇头',
@@ -29,13 +30,22 @@ export type Action = {
 export function applyGesture(p: AvatarPose, a: Action, t: number, level: number) {
   const f = (t - a.start) / a.duration_ms
   const v = smooth(f * 4) * smooth((1 - f) * 3) * a.intensity * level
+  const strength = a.intensity * level
+  // A restrained gesture still closes the eyelids, without exaggerating the head tilt.
+  const closure = clamp(a.intensity * 1.65, 0, 1) * clamp(level * 2, 0, 1)
   switch (a.gesture) {
-    case 'nod':
-      p.head.pitch -= 0.48 * v * Math.sin(f * Math.PI * 2)
-      p.body.pitch -= 0.12 * v
+    case 'nod': {
+      const down = smooth((f - 0.09) / 0.22) * smooth((0.58 - f) / 0.27)
+      const rebound = smooth((f - 0.4) / 0.23) * smooth((0.94 - f) / 0.31)
+      p.head.pitch +=
+        strength * (0.068 * smooth(f / 0.1) * smooth((0.22 - f) / 0.12) - 0.54 * down + 0.15 * rebound)
+      p.gaze.y -= strength * down * 0.18
+      p.body.pitch -= strength * 0.15 * smooth((f - 0.12) / 0.28) * smooth((0.79 - f) / 0.39)
       break
+    }
     case 'shake':
-      p.head.yaw += 0.47 * v * Math.sin(f * Math.PI * 4)
+      p.head.yaw += (0.62 - 0.34 * f) * v * Math.sin(f * Math.PI * 4)
+      p.head.roll -= 0.075 * v * Math.sin(f * Math.PI * 4 - 0.55)
       break
     case 'head_tilt':
       p.head.roll -= 0.43 * v
@@ -81,13 +91,13 @@ export function applyGesture(p: AvatarPose, a: Action, t: number, level: number)
       p.eyes.right_open -= v
       break
     case 'wink':
-      p.eyes.left_open -= v * 1.5
+      p.eyes.left_open *= 1 - closure * smooth((f - 0.1) / 0.12) * smooth((0.6 - f) / 0.22)
       p.head.roll -= 0.28 * v
       p.mouth.form += 0.7 * v
       break
     case 'blink':
-      p.eyes.left_open -= 1.5 * v
-      p.eyes.right_open -= 1.5 * v
+      p.eyes.left_open *= 1 - closure * lidClosure(t - a.start, a.duration_ms)
+      p.eyes.right_open = p.eyes.left_open
       break
     case 'look_left':
     case 'look_right': {

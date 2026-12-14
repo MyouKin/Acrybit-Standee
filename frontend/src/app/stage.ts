@@ -1,7 +1,7 @@
 import type { Character, Profile, Capabilities, Gesture, Reaction } from '../network/types'
 import { renderer, type Avatar } from '../avatar/avatar'
 import { Controller } from '../motion/controller'
-import { clamp, lerp, neutral, poseValues, readPose } from '../motion/pose'
+import { clamp, neutral, poseValues, readPose } from '../motion/pose'
 import { Scene, type Visuals } from '../compositor/scene'
 import { acrylic } from '../compositor/sky'
 import { Captions } from '../compositor/subtitle'
@@ -65,7 +65,6 @@ export class Stage {
   private count = 0
   private cost = 0
   private pointer = { x: 0, y: 0, time: 0 }
-  private look = { x: 0, y: 0 }
   private hitView = { x: 0, y: 0, w: 1, h: 1 }
   private tap?: { x: number; y: number; t: number }
   private g: CanvasRenderingContext2D
@@ -167,7 +166,8 @@ export class Stage {
   }
   cue(type: Gesture) {
     this.avatar?.stop?.()
-    this.controller?.cue(type, 1, 1350, 3)
+    const duration = type === 'blink' ? 300 : type === 'wink' ? 870 : 1350
+    this.controller?.cue(type, 1, duration, 3)
   }
   react(value: Reaction, voice: boolean) {
     if (voice && !this.speaker.cue) this.pendingReaction = { value, until: performance.now() + 3000 }
@@ -279,9 +279,6 @@ export class Stage {
       this.lastPresence = t.present
       const active = now - this.pointer.time < 2300 && this.pointer.time > 0
       const target = active ? this.pointer : t.gaze
-      const filter = 1 - Math.exp(-dt * 7)
-      this.look.x = lerp(this.look.x, target.x, filter)
-      this.look.y = lerp(this.look.y, target.y, filter)
       const sound = this.speaker.read()
       if (
         this.pendingReaction &&
@@ -295,7 +292,8 @@ export class Stage {
       this.stats.speaking = sound.speaking || this.speaker.queued > 0
       this.stats.audio = sound.level
       const frame = c.step(now, dt, {
-        ...this.look,
+        x: target.x,
+        y: target.y,
         ...sound,
         present: active || v.simulation ? true : t.present,
       })

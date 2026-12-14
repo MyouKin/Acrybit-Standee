@@ -23,12 +23,15 @@ const native = ref(''),
 let job: AbortController | undefined
 const samples = ['轻轻点头', '害羞地笑', '向左看', '有些不耐烦']
 const packed = () => ({ catalog: d.stage.catalog(), motion: motion.value })
-function cancel() {
+function cancelGeneration() {
   tuning?.abort()
   tuning = undefined
   job?.abort()
   job = undefined
   generating.value = false
+}
+function cancel() {
+  cancelGeneration()
   d.stop()
 }
 function preview(m = motion.value) {
@@ -161,11 +164,12 @@ function path(c: Curve) {
   return s
 }
 function playNative(name: string, expression: boolean) {
-  cancel()
   if (!d.stage.controller?.layers.native) {
     d.notify('请先在调试面板开启原生动作层')
     return
   }
+  if (expression) cancelGeneration()
+  else cancel()
   d.stage.avatar?.action?.(name, expression)
 }
 watch(

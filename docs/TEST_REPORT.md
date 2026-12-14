@@ -1,4 +1,21 @@
-# Acrybit 0.1.0 桌面验收
+# Acrybit 桌面验收
+
+## 0.1.1 动作回归
+
+使用同一个本机绑定角色，在 Electron 中用 Cubism Web SDK 回放动作。对比时关闭随机待机和鼠标跟随，直接采样参数。下表记录这一次采样，结果会受模型和帧率影响。Talk 为角色自带的无声动作，本轮未启动推理服务。
+
+| 场景 | 0.1.0 | 0.1.1 |
+| --- | --- | --- |
+| 原生眨眼，左右眼开度最低值 | 0.682 / 0.672 | 0 / 0 |
+| 即兴单眼眨眼，左右眼开度最低值 | 0.070 / 1 | 0 / 1 |
+| 即兴点头，头部俯仰最低及最高值 | −5.26 / 4.78 | −5.38 / 1.33 |
+| Talk、叠加 Smile、表情结束后三段的开口峰值 | 0 / 0 / 0 | 0.396 / 0.718 / 0.527 |
+
+另将导出的点头 motion3 加载进角色副本，实测俯仰先降到 −3.93，再回弹至 1.53，最后归零。[动作和表情混合测试](../frontend/tests/native-mix.mjs) 使用本机 SDK 的动作与表情管理器和模拟模型。7 项检查覆盖短动作、显式过渡、快速切换、眼睑覆盖、打断、凝视和嘴型交接。未安装 SDK 时跳过这组测试。
+
+通过 133 个 Python 测试、22 个前端测试、TypeScript 类型检查和上述 7 项混合检查。将源码包解压至独立目录，仅复用依赖缓存、授权 SDK 和示例角色，6 组桌面检查均通过。桌面检查使用模拟对话，未装入本机推理和语音模型。
+
+## 0.1.0 基线
 
 2026-12-14 在 Ubuntu 24.04.5 x86_64、X11 / Xfce 合成桌面、3840 × 2160 @ 60 Hz 上检查。主机为 i5-14490F、约 31 GiB RAM 和共享的 RTX 5080 16 GiB，驱动 595.112.07。使用 Python 3.12、项目内 Node 26.15.0、锁定的 Electron 和官方 Cubism SDK for Web 5 R5。可选组件均安装在项目内。应用不开外部设备接入时只使用本机回环。
 
@@ -98,7 +115,7 @@
 ```bash
 ./scripts/test.sh --gui
 .venv/bin/python scripts/package.py
-(cd .local/exports && sha256sum -c Acrybit-0.1.0-source.tar.gz.sha256)
+(cd .local/exports && sha256sum -c Acrybit-0.1.1-source.tar.gz.sha256)
 ```
 
 GUI 套件包含 [桌面](../frontend/tests/gui.mjs)、[服务切换](../frontend/tests/catalog.mjs)、[窗口](../frontend/tests/windows.mjs)、[后台连续性](../frontend/tests/continuity.mjs)、[棋盘视频](../frontend/tests/boards.mjs) 和 [手机终端](../frontend/tests/mobile.mjs)。已装组件和空白目录会走相应分支。可选测试需先在工作室装好对应资源，替换下列路径。最后两条需要足够的本机推理资源。

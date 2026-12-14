@@ -26,9 +26,13 @@ const param = (id: string, semantic: string, min = -30, max = 30, d = 0): Parame
 })
 const params = [
   param('Side', 'head.yaw', -20, 20),
+  param('Pitch', 'head.pitch', -20, 20),
+  param('Shoulders', 'body.yaw', -10, 10),
+  param('Gaze', 'gaze.x', -1, 1),
   param('Tilt', 'head.roll'),
   param('Mouth', 'mouth.open', 0, 1),
   param('Eyelid', 'eyes.left_open', 0, 1, 1),
+  param('OtherLid', 'eyes.right_open', 0, 2, 1),
   param('Breathe', 'breath', 0, 1),
   param('LSmile', 'eyes.left_smile', 0, 1),
   param('RSmile', 'eyes.right_smile', 0, 1),
@@ -119,6 +123,101 @@ test('damped solution is independent of frame partition', () => {
   for (let n = 0; n < 9; n++) b.step(-3, 1 / 60)
   near(a.value, b.value)
   near(a.velocity, b.velocity)
+})
+
+test('idle blinks briefly close both lids across refresh rates', () => {
+  for (const hz of [30, 60, 120]) {
+    // The one-second limit fixes the first blink time, even with randomized cadence.
+    const c = new Controller(params, { ...base, idle: true, blink_seconds: 1 })
+    const eyes = Array.from(
+      { length: 1.3 * hz + 1 },
+      (_, i) => c.step((i * 1000) / hz, 1 / hz, input).pose.eyes,
+    )
+    for (const { left_open, right_open } of eyes) near(left_open, right_open)
+    const closedMs = (eyes.filter(e => e.left_open < 0.05).length * 1000) / hz
+    assert.ok(closedMs >= 25 && closedMs <= 110, `${hz} Hz: ${closedMs} ms closed`)
+    assert.ok(eyes.at(-1)!.left_open > 0.95)
+  }
+})
+
+test('a restrained wink reserves the other eye through an otherwise due idle blink', () => {
+  const c = new Controller(params, { ...base, amplitude: 0.62, idle: true, blink_seconds: 1 })
+  for (let t = 0; t <= 1900; t += 10) {
+    if (t === 750) c.cue('wink', 0.73, 1000, 3, t)
+    const { left_open, right_open } = c.step(t, 0.01, input).pose.eyes
+    if (t >= 1040 && t <= 1130) assert.ok(left_open < 0.05)
+    assert.ok(right_open > 0.95)
+  }
+  assert.ok(c.pose.eyes.left_open > 0.95)
+})
+
+test('gaze leads the head and shoulders, then all three release a lost target', () => {
+  const c = new Controller(params, { ...base, absent: 'rest' })
+  const follow = { ...input, x: 1, present: true }
+  const poses = Array.from({ length: 100 }, (_, i) => c.step(i * 10, 0.01, follow).pose)
+  // Compare each axis with its own settled amplitude.
+  const halfway = (values: number[]) => {
+    const target = values.at(-1)!
+    assert.ok(target > 0.05)
+    return values.findIndex(value => value >= target / 2)
+  }
+  const eyes = halfway(poses.map(p => p.gaze.x))
+  const head = halfway(poses.map(p => p.head.yaw))
+  const body = halfway(poses.map(p => p.body.yaw))
+  assert.ok(eyes < head && head < body)
+  for (let t = 1000; t < 2200; t += 10) c.step(t, 0.01, { ...follow, present: false })
+  near(c.pose.gaze.x, 0, 0.001)
+  near(c.pose.head.yaw, 0, 0.001)
+  near(c.pose.body.yaw, 0, 0.001)
+})
+
+test('a directed gaze wins against a cursor, then returns to following it', () => {
+  const c = new Controller(params, base)
+  const target = { ...input, present: true, x: 1 }
+  for (let t = 0; t < 500; t += 10) c.step(t, 0.01, target)
+  assert.ok(c.pose.gaze.x > 0.65)
+  c.play(
+    {
+      ...clip,
+      curves: [
+        {
+          parameter: 'Gaze',
+          mode: 'additive',
+          keyframes: [
+            { t_ms: 0, value: 0 },
+            { t_ms: 600, value: -0.65 },
+            { t_ms: 1200, value: 0 },
+          ],
+        },
+      ],
+    },
+    500,
+  )
+  for (let t = 500; t <= 1100; t += 10) c.step(t, 0.01, target)
+  assert.ok(c.pose.gaze.x < -0.6)
+  for (let t = 1110; t <= 2000; t += 10) c.step(t, 0.01, target)
+  near(c.pose.gaze.x, 0.71, 0.001)
+})
+
+test('a nod rebounds less than the downward stroke and settles at neutral', () => {
+  const c = new Controller(params, base)
+  c.cue('nod', 1, 1300, 2, 0)
+  const pitch = Array.from({ length: 120 }, (_, i) => c.step((i * 1000) / 60, 1 / 60, input).pose.head.pitch)
+  const down = Math.min(...pitch)
+  const rebound = Math.max(...pitch.slice(pitch.indexOf(down)))
+  assert.ok(down < -0.25 && rebound > 0.04 && rebound < -down / 2)
+  near(c.pose.head.pitch, 0, 0.001)
+})
+
+test('speech activity controls the head lift without changing lip sync', () => {
+  const voice = { ...input, level: 0.6, speaking: true }
+  for (const activity of [0, 1]) {
+    const c = new Controller(params, { ...base, activity })
+    for (let t = 0; t < 1000; t += 10) c.step(t, 0.01, voice)
+    near(c.pose.mouth.open, voice.level)
+    if (activity === 0) near(c.pose.head.pitch, 0)
+    else assert.ok(c.pose.head.pitch > 0.02 && c.pose.head.pitch < 0.1)
+  }
 })
 
 test('interruption retains current posture before settling into a new one', () => {

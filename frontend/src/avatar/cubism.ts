@@ -6,7 +6,7 @@ import type { Frame } from '../motion/controller'
 
 // The optional official SDK is built out-of-tree. Only this adapter sees SDK objects.
 type SDKObject = any
-type FileEntry = { File: string; Name?: string }
+type FileEntry = { File: string; Name?: string; FadeInTime?: number; FadeOutTime?: number }
 type ModelFile = {
   FileReferences: {
     Moc: string
@@ -65,9 +65,14 @@ export class Live2D implements Avatar {
   private areas: { Id: string; Name: string }[] = []
   private view = { x: 0, y: 0, w: 1, h: 1 }
   private size = ''
-  private blend = 0
   private expressionTime = 0
-  private carried?: number[]
+  private foundation = new Float32Array(0)
+  private beforeExpression = new Float32Array(0)
+  private expressionOffset = new Float32Array(0)
+  private previousExpression?: Float32Array
+  private speechMix = 0
+  private nativeOffset = new Float32Array(0)
+  private carried?: Float32Array
   private decay = 0
   private dead = false
   private setting: SDKObject
@@ -123,6 +128,10 @@ export class Live2D implements Avatar {
           ),
       })
     }
+    this.foundation = new Float32Array(cap.parameters.length)
+    this.beforeExpression = new Float32Array(cap.parameters.length)
+    this.expressionOffset = new Float32Array(cap.parameters.length)
+    this.nativeOffset = new Float32Array(cap.parameters.length)
     retarget(cap.parameters, profile.parameter_map, identifiers('LipSync'), identifiers('EyeBlink'))
     for (let i = 0; i < m.getPartCount(); i++) cap.parts.push(m.getPartId(i).getString())
     this.areas = manifest.HitAreas || []
@@ -145,6 +154,15 @@ export class Live2D implements Avatar {
         const clip = u.loadMotion(buf, buf.byteLength, name, undefined, undefined, this.setting, group, index)
         if (!clip) throw new Error('无法读取 ' + entry.File)
         clip.setLoop(false)
+        // The SDK defaults to a second on both ends. That can swallow an entire
+        // short blink. Respect explicit fades in either model3 or motion3.
+        const duration = clip.getDuration()
+        if (duration > 0 && duration < 3) {
+          const { Meta } = JSON.parse(new TextDecoder().decode(buf))
+          const fade = Math.min(0.24, duration * 0.17)
+          if (entry.FadeInTime == null && Meta?.FadeInTime == null) clip.setFadeInTime(fade)
+          if (entry.FadeOutTime == null && Meta?.FadeOutTime == null) clip.setFadeOutTime(fade)
+        }
         clip.setEffectIds(ids('EyeBlink'), ids('LipSync'))
         this.motion.set(name, clip)
       }
@@ -287,6 +305,12 @@ export class Live2D implements Avatar {
   action(name: string, expression: boolean) {
     const u = this.user
     if (expression && this.expression.has(name)) {
+      // Keep one SDK expression at a time. Crossfade the visible difference
+      // from the last frame, including a partially faded-out expression.
+      if (this.expressionTime > 0) {
+        this.previousExpression = this.expressionOffset.slice()
+        u._expressionManager.stopAllMotions()
+      }
       u._expressionManager.startMotion(this.expression.get(name), false)
       this.expressionTime = 3.25
       this.activeExpression = name
@@ -295,10 +319,14 @@ export class Live2D implements Avatar {
     }
   }
   stop() {
-    if (!this.user) return
-    this.carried = this.capabilities.parameters.map(p => p.current)
-    this.decay = 0.32
-    this.blend = this.expressionTime = 0
+    if (!this.user || (this.user._motionManager.isFinished() && this.expressionTime <= 0)) return
+    // Only native offsets need handing back. Controller springs and hair physics
+    // already carry their own velocity across an interruption.
+    this.carried = this.nativeOffset.slice()
+    this.decay = 0.26
+    this.expressionTime = 0
+    this.previousExpression = undefined
+    this.expressionOffset.fill(0)
     this.activeExpression = undefined
     this.user._motionManager.stopAllMotions()
     this.user._expressionManager.stopAllMotions()
@@ -317,28 +345,60 @@ export class Live2D implements Avatar {
       this.matrix.scale((2 * scale) / w, (2 * scale) / h)
       this.matrix.translate((-v.x * 2 * scale) / w, (-v.y * 2 * scale) / h)
     }
-    // The saved neutral state never includes procedural offsets or physics.
+    // Cubism mixes its keyed curves against the *current* input parameters.
+    // Seed the procedural pose first so unkeyed joints keep moving normally.
     m.loadParameters()
+    if (!native) this.stop()
     const playing = native && !u._motionManager.isFinished()
-    if (playing) u._motionManager.updateMotion(m, dt)
-    this.blend = lerp(this.blend, playing ? 1 : 0, 1 - Math.exp(-dt * 14))
-    const carry = smooth(this.decay / 0.32)
-    this.decay = Math.max(0, this.decay - dt)
+    const expressing = native && this.expressionTime > 0
+    const mixing = playing || expressing || this.decay > 0
+    this.speechMix = frame.speaking ? 1 : Math.max(0, this.speechMix - dt / 0.18)
     const params = this.capabilities.parameters
     for (let i = 0; i < params.length; i++) {
-      const p = params[i],
-        val = frame.values.get(p.id) ?? p.default
-      const driven = frame.weights.get(p.id) || 0
-      const w =
-        driven * (p.semantic === 'mouth.open' || p.semantic.startsWith('gaze') ? 1 : 1 - this.blend * 0.86)
-      let value = lerp(m.getParameterValueByIndex(i), val, w)
-      if (carry && this.carried) value = lerp(value, this.carried[i], carry)
-      m.setParameterValueByIndex(i, value)
+      const p = params[i]
+      const weight = frame.weights.get(p.id)
+      if (weight) m.setParameterValueByIndex(i, frame.values.get(p.id) ?? p.default, weight)
+      if (mixing) this.foundation[i] = m.getParameterValueByIndex(i)
     }
-    if (native && this.expressionTime > 0) {
+    if (playing) u._motionManager.updateMotion(m, dt)
+    if (expressing) {
+      // Fade the expression onto the moving face without stopping a longer motion.
+      this.expressionTime = Math.max(0, this.expressionTime - dt)
+      const fadeOut = smooth(this.expressionTime / 0.38)
+      for (let i = 0; i < params.length; i++) this.beforeExpression[i] = m.getParameterValueByIndex(i)
       u._expressionManager.updateMotion(m, dt)
-      this.expressionTime -= dt
-      if (this.expressionTime <= 0) this.stop()
+      const tail = this.previousExpression ? 1 - u._expressionManager.getFadeWeight(0) : 0
+      for (let i = 0; i < params.length; i++) {
+        const start = this.beforeExpression[i]
+        const incoming = m.getParameterValueByIndex(i) - start
+        const outgoing = (this.previousExpression?.[i] ?? 0) * tail
+        this.expressionOffset[i] = (incoming + outgoing) * fadeOut
+        m.setParameterValueByIndex(i, start + this.expressionOffset[i])
+      }
+      if (tail <= 0 || !this.expressionTime) this.previousExpression = undefined
+      if (!this.expressionTime) {
+        u._expressionManager.stopAllMotions()
+        this.activeExpression = undefined
+      }
+    }
+    if (mixing) {
+      for (let i = 0; i < params.length; i++) {
+        const p = params[i]
+        const base = this.foundation[i]
+        let offset = m.getParameterValueByIndex(i) - base
+        if (p.semantic.startsWith('gaze.')) offset *= 1 - (frame.tracking ?? 0)
+        if (p.semantic === 'mouth.open') offset *= 1 - smooth(this.speechMix)
+        const previous = this.carried?.[i]
+        if (previous) {
+          const release = p.semantic.endsWith('_open') ? 0.12 : 0.26
+          offset = lerp(offset, previous, smooth(1 - (0.26 - this.decay) / release))
+        }
+        if ((p.semantic === 'mouth.open' && frame.speaking) || frame.pinned?.has(p.id)) offset = 0
+        this.nativeOffset[i] = offset
+        m.setParameterValueByIndex(i, base + offset)
+      }
+      this.decay = Math.max(0, this.decay - dt)
+      if (!this.decay) this.carried = undefined
     }
     if (frame.physics && u._physics) u._physics.evaluate(m, dt)
     if (u._pose) u._pose.updateParameters(m, dt)

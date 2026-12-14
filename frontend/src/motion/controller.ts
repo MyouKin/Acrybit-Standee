@@ -1,5 +1,6 @@
-import type { Behavior, Gesture, Motion, Parameter, Reaction } from '../network/types'
+import type { Behavior, Curve, Gesture, Motion, Parameter, Reaction } from '../network/types'
 import { applyGesture, type Action } from './gestures'
+import { Idle } from './idle'
 import {
   clamp,
   clampPose,
@@ -28,6 +29,9 @@ export type Frame = {
   weights: Map<string, number>
   pose: ReturnType<typeof neutral>
   physics: boolean
+  speaking?: boolean
+  tracking?: number
+  pinned?: ReadonlyMap<string, number>
 }
 export const layers = {
   idle: true,
@@ -45,17 +49,13 @@ export class Controller {
   pose = neutral()
   emotion = 'neutral'
   debug = new Map<string, number>()
-  dynamic?: { motion: Motion; start: number }
+  dynamic?: { motion: Motion; start: number; tracks: Map<string, Curve>; channels: Set<string> }
   actions: Action[] = []
   private moodUntil = 0
   private moodLevel = 0.5
-  private nextBlink = performance.now() + 1000 + Math.random() * 2300
-  private blinkAt = -1000
-  private blinkLength = 190
-  private lookAt = 0
-  private lookX = 0
-  private lookY = 0
-  private phase = Math.random() * Math.PI
+  private idle = new Idle()
+  private attention = new Spring()
+  private voiceLevel = new Spring()
   private next = 0
   private springs = new Map<string, Spring>()
   private readonly smoothPose = new Map<string, Spring>()
@@ -83,10 +83,11 @@ export class Controller {
       this.dynamic = undefined
     }
     this.actions = this.actions.filter(a => a.priority >= priority && a.gesture !== gesture).slice(-3)
+    const duration = duration_ms / this.behavior.tempo
     this.actions.push({
       gesture,
       intensity,
-      duration_ms: duration_ms / this.behavior.tempo,
+      duration_ms: gesture === 'blink' ? clamp(duration, 215, 320) : duration,
       start: now,
       priority,
     })
@@ -101,7 +102,9 @@ export class Controller {
   play(motion: Motion, t = performance.now()) {
     if (!validMotion(motion, this.parameters)) throw new Error('动作与当前角色参数不匹配')
     this.actions = []
-    this.dynamic = { motion, start: t }
+    const tracks = new Map(motion.curves.map(c => [c.parameter, c]))
+    const channels = new Set(this.parameters.filter(p => tracks.has(p.id)).map(p => p.semantic))
+    this.dynamic = { motion, start: t, tracks, channels }
   }
   step(now: number, dt: number, input: AnimationInputs): Frame {
     dt = clamp(dt, 0.001, 0.08)
@@ -122,32 +125,21 @@ export class Controller {
     if (now > this.moodUntil) this.emotion = b.default_emotion
     const amp = b.amplitude * (Object.hasOwn(b.styles, this.emotion) ? b.styles[this.emotion] : 1)
     const p = neutral()
-    this.phase += dt * b.tempo * (1.43 + 0.18 * Math.sin(now / 3620))
-    const phase = this.phase
+    const curves = this.layers.dynamic ? this.dynamic : undefined
+    const t = curves ? now - curves.start : 0
+    const blend = curves ? smooth(t / 120) * smooth((curves.motion.duration_ms - t) / 180) : 0
+    const follow = this.layers.tracking && input.present === true
+    const tracking = this.attention.step(follow ? 1 : 0, dt, 18)
+    const mouth = this.layers.speech && input.speaking
     if (this.layers.idle && b.idle) {
-      if (now >= this.lookAt) {
-        this.lookAt = now + 1200 + Math.random() * 3700
-        this.lookX = (Math.random() - 0.5) * 0.59
-        this.lookY = (Math.random() - 0.5) * 0.35
-      }
-      if (now >= this.nextBlink) {
-        this.blinkAt = now
-        this.blinkLength = 155 + Math.random() * 85
-        this.nextBlink =
-          now + (Math.random() < 0.09 ? 390 : b.blink_seconds * 1000 * (0.7 + Math.random() * 0.7))
-      }
-      const f = (now - this.blinkAt) / this.blinkLength
-      if (f < 1)
-        p.eyes.left_open = p.eyes.right_open = 1 - (f < 0.4 ? smooth(f / 0.4) : smooth((1 - f) / 0.6))
-      p.breath = b.breath * (0.51 + 0.4 * Math.sin(phase) + 0.09 * Math.sin(phase * 1.73))
-      p.body.yaw = 0.052 * Math.sin(phase * 0.39) * amp
-      p.body.pitch = 0.05 * (p.breath - 0.25)
-      p.body.roll = 0.037 * Math.sin(phase * 0.63 + 0.22) * amp
-      p.head.yaw = (0.067 * Math.sin(phase * 0.6) + this.lookX * 0.17) * amp
-      p.head.pitch = 0.049 * Math.sin(phase - 0.43) * amp
-      p.head.roll = 0.063 * Math.sin(phase * 0.4) * amp
-      p.gaze.x = this.lookX * amp
-      p.gaze.y = this.lookY * amp
+      const eyeAction =
+        (this.layers.gestures &&
+          this.actions.some(
+            a => ['blink', 'wink', 'happy_eyes', 'sleepy'].includes(a.gesture) && now >= a.start - 180,
+          )) ||
+        !!curves?.channels.has('eyes.left_open') ||
+        !!curves?.channels.has('eyes.right_open')
+      this.idle.update(p, now, dt, b, amp, this.state, follow, eyeAction)
       if (this.state === 'idle' && now > this.next) {
         if (this.next > 0) this.cue(Math.random() > 0.5 ? 'head_tilt' : 'smile', 0.34, 2200, 1, now)
         this.next = now + (10000 + Math.random() * 19000) / b.tempo
@@ -190,31 +182,59 @@ export class Controller {
       p.gaze.y -= 0.35
     }
     if (this.layers.gestures) for (const a of this.actions) if (a.start <= now) applyGesture(p, a, now, amp)
+    // Eyes acquire the target first. The head eases in, then the shoulders turn.
+    if (follow) {
+      const directed =
+        this.state === 'thinking' ||
+        (this.layers.gestures &&
+          this.actions.some(
+            a =>
+              a.start <= now &&
+              (a.gesture.startsWith('look_') || a.gesture === 'shy' || a.gesture === 'think'),
+          ))
+      const attention = directed ? 0.16 : 1
+      const x = input.x * attention * (curves?.channels.has('gaze.x') ? 1 - blend : 1)
+      const y = input.y * attention * (curves?.channels.has('gaze.y') ? 1 - blend : 1)
+      p.gaze.x += x * 0.71
+      p.gaze.y += y * 0.68
+      p.head.yaw += x * 0.31 * amp
+      p.head.pitch += y * 0.24 * amp
+    }
+    if (this.layers.gestures || follow) {
+      p.body.yaw += p.head.yaw * 0.36
+      p.body.roll += p.head.roll * 0.23
+    }
+    const downward = clamp(-p.gaze.y, 0, 1)
+    p.eyes.left_open *= 1 - downward * 0.135
+    p.eyes.right_open *= 1 - downward * 0.135
+    // The jaw follows the PCM envelope. Longer syllables gently lift the face.
+    const energy = this.voiceLevel.step(mouth ? input.level : 0, dt, 11) * b.activity
+    p.head.pitch += energy * 0.105
+    p.brows.left += energy * 0.082
+    p.brows.right += energy * 0.076
     const raw = poseValues(p)
-    const curves = this.layers.dynamic ? this.dynamic : undefined
     const solved: Record<string, number> = {}
     for (const [key, value] of Object.entries(raw)) {
       let spring = this.smoothPose.get(key)
       if (!spring) {
-        spring = new Spring(value)
+        spring = new Spring(key.endsWith('_open') ? 1 : 0)
         this.smoothPose.set(key, spring)
       }
-      solved[key] = spring.step(value, dt, key.includes('_open') ? 90 : 22)
-    }
-    const follow = this.layers.tracking && input.present !== false
-    const mouth = this.layers.speech && input.speaking
-    if (follow) {
-      solved['gaze.x'] += input.x * 0.69
-      solved['gaze.y'] += input.y * 0.68
-      solved['head.yaw'] += input.x * 0.26 * amp
-      solved['head.pitch'] += input.y * 0.23 * amp
+      const rate = key.endsWith('_open')
+        ? 110
+        : key.startsWith('gaze.')
+          ? 60
+          : key.startsWith('body.')
+            ? 9
+            : key.startsWith('head.')
+              ? 15
+              : 22
+      solved[key] = spring.step(value, dt, rate)
     }
     if (mouth) {
       solved['mouth.open'] = clamp(input.level, 0, 1)
       solved['mouth.form'] += input.form * 0.32
-      solved['head.pitch'] += input.level * 0.105 * b.activity
     }
-    const t = curves ? now - curves.start : 0
     let smile = 0,
       smiles = 0,
       angle = 0,
@@ -224,9 +244,8 @@ export class Controller {
         key = param.semantic
       let val = key ? toNative(param, clamp(solved[key] ?? 0)) : param.default
       let weight = key ? 1 : 0
-      const curve = curves?.motion.curves.find(c => c.parameter === id)
-      if (curve && curves && !(mouth && key === 'mouth.open')) {
-        const blend = smooth(t / 120) * smooth((curves.motion.duration_ms - t) / 180)
+      const curve = curves?.tracks.get(id)
+      if (curve && !(mouth && key === 'mouth.open')) {
         const v = sample(curve, t)
         val = lerp(val, curve.mode === 'additive' ? val + v : v, blend)
         weight = 1
@@ -240,7 +259,7 @@ export class Controller {
         spring = new Spring(param.default)
         this.springs.set(id, spring)
       }
-      const rate = key.includes('_open') ? 110 : key === 'mouth.open' ? 76 : key.startsWith('gaze') ? 37 : 26
+      const rate = key.endsWith('_open') ? 130 : key === 'mouth.open' ? 76 : key.startsWith('gaze.') ? 57 : 26
       const actual = clamp(spring.step(clamp(val, param.min, param.max), dt, rate), param.min, param.max)
       this.values.set(id, actual)
       if (!weight && Math.abs(actual - param.default) > 0.001) weight = 1
@@ -265,6 +284,14 @@ export class Controller {
         (target as Record<string, number>)[axis] = clampPose(k, v)
     }
     this.pose = p
-    return { values: this.values, weights: this.weights, pose: p, physics: this.layers.physics }
+    return {
+      values: this.values,
+      weights: this.weights,
+      pose: p,
+      physics: this.layers.physics,
+      speaking: mouth,
+      tracking,
+      pinned: this.debug,
+    }
   }
 }
