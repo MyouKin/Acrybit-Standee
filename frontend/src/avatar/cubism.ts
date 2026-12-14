@@ -1,0 +1,369 @@
+import type { Avatar } from './avatar'
+import type { Character, Profile, Capabilities } from '../network/types'
+import { assets } from '../network/api'
+import { retarget, clamp, lerp, smooth } from '../motion/pose'
+import type { Frame } from '../motion/controller'
+
+// The optional official SDK is built out-of-tree. Only this adapter sees SDK objects.
+type SDKObject = any
+type FileEntry = { File: string; Name?: string }
+type ModelFile = {
+  FileReferences: {
+    Moc: string
+    Textures: string[]
+    Motions?: Record<string, FileEntry[]>
+    Expressions?: FileEntry[]
+    Physics?: string
+    Pose?: string
+    UserData?: string
+  }
+  Groups?: { Name: string; Ids: string[] }[]
+  HitAreas?: { Name: string; Id: string }[]
+}
+let ready: Promise<SDKObject> | undefined
+function sdkScript(file: string) {
+  return new Promise<void>((ok, fail) => {
+    const tag = document.createElement('script')
+    tag.src = '/api/sdk/' + file
+    tag.onload = () => ok()
+    tag.onerror = () => fail(new Error('未找到官方 Web SDK，请先安装许可包'))
+    document.head.appendChild(tag)
+  })
+}
+async function initialize() {
+  await sdkScript('core.js')
+  await sdkScript('runtime.js')
+  const sdk = (window as unknown as { AcrybitCubism: SDKObject }).AcrybitCubism
+  sdk.CubismFramework.startUp()
+  sdk.CubismFramework.initialize(64 * 1024 * 1024)
+  return sdk
+}
+async function binary(url: string) {
+  const res = await fetch(url)
+  if (!res.ok) throw new Error('模型文件缺失 · ' + url.split('/').pop())
+  return res.arrayBuffer()
+}
+
+export class Live2D implements Avatar {
+  canvas = document.createElement('canvas')
+  capabilities: Capabilities = {
+    parameters: [],
+    motions: [],
+    expressions: [],
+    parts: [],
+    hitAreas: [],
+    physics: false,
+    pose: false,
+  }
+  private gl!: WebGL2RenderingContext
+  private user: SDKObject
+  private sdk: SDKObject
+  private matrix: SDKObject
+  private motion = new Map<string, SDKObject>()
+  private expression = new Map<string, SDKObject>()
+  private textures: WebGLTexture[] = []
+  private areas: { Id: string; Name: string }[] = []
+  private view = { x: 0, y: 0, w: 1, h: 1 }
+  private size = ''
+  private blend = 0
+  private expressionTime = 0
+  private carried?: number[]
+  private decay = 0
+  private dead = false
+  private setting: SDKObject
+
+  async load(character: Character, profile: Profile) {
+    const sdk = (this.sdk = await (ready ??= initialize()))
+    const start = assets(character.id, character.model)
+    const root = start.slice(0, start.lastIndexOf('/') + 1)
+    const resource = (file: string) => {
+      const url = new URL(file, location.origin + root)
+      if (url.origin !== location.origin || !url.pathname.startsWith(root))
+        throw new Error('模型资源路径无效')
+      return url.pathname
+    }
+    const raw = await binary(start)
+    const manifest: ModelFile = JSON.parse(new TextDecoder().decode(raw))
+    const files = manifest.FileReferences
+    this.setting = new sdk.CubismModelSettingJson(raw, raw.byteLength)
+    this.canvas.width = 600
+    this.canvas.height = 1000
+    const gl = this.canvas.getContext('webgl2', {
+      alpha: true,
+      premultipliedAlpha: true,
+      antialias: true,
+      preserveDrawingBuffer: false,
+    })
+    if (!gl) throw new Error('无法初始化 WebGL 2，请检查显卡支持')
+    this.gl = gl
+    this.user = new sdk.CubismUserModel()
+    const u = this.user
+    const data = await binary(resource(files.Moc))
+    u.loadModel(data, true)
+    const m = u.getModel()
+    if (!m) throw new Error('无法加载 MOC3，请检查模型完整性与 SDK 版本')
+    const cap = this.capabilities
+    const identifiers = (name: string) => manifest.Groups?.find(g => g.Name === name)?.Ids || []
+    const ids = (name: string) => identifiers(name).map(p => sdk.CubismFramework.getIdManager().getId(p))
+    for (let i = 0; i < m.getParameterCount(); i++) {
+      const id = m.getParameterId(i).getString()
+      const min = m.getParameterMinimumValue(i),
+        max = m.getParameterMaximumValue(i)
+      cap.parameters.push({
+        id,
+        min,
+        max,
+        default: m.getParameterDefaultValue(i),
+        current: clamp(m.getParameterValueByIndex(i), min, max),
+        semantic: '',
+        writable:
+          max > min &&
+          !/opacity|visible|toggle|switch|costume|outfit|part[s_]|cloth|hide|display|mask|button|透明度|切替|非表示|换装/i.test(
+            id,
+          ),
+      })
+    }
+    retarget(cap.parameters, profile.parameter_map, identifiers('LipSync'), identifiers('EyeBlink'))
+    for (let i = 0; i < m.getPartCount(); i++) cap.parts.push(m.getPartId(i).getString())
+    this.areas = manifest.HitAreas || []
+    cap.hitAreas = this.areas.map(a => a.Name)
+    await Promise.all(
+      (['Physics', 'Pose', 'UserData'] as const).map(async name => {
+        if (!files[name]) return
+        const buf = await binary(resource(files[name]))
+        u['load' + name](buf, buf.byteLength)
+      }),
+    )
+    cap.physics = !!u._physics
+    cap.pose = !!u._pose
+    const jobs: Promise<void>[] = []
+    const loadNative = async (entry: FileEntry, name: string, group?: string, index?: number) => {
+      const buf = await binary(resource(entry.File))
+      if (group === undefined) {
+        this.expression.set(name, u.loadExpression(buf, buf.byteLength, name))
+      } else {
+        const clip = u.loadMotion(buf, buf.byteLength, name, undefined, undefined, this.setting, group, index)
+        if (!clip) throw new Error('无法读取 ' + entry.File)
+        clip.setLoop(false)
+        clip.setEffectIds(ids('EyeBlink'), ids('LipSync'))
+        this.motion.set(name, clip)
+      }
+    }
+    for (const [group, entries] of Object.entries(files.Motions || {})) {
+      entries.forEach((entry, i) => {
+        const name = group + ' · ' + (i + 1)
+        cap.motions.push(name)
+        jobs.push(loadNative(entry, name, group, i))
+      })
+    }
+    for (const entry of files.Expressions || []) {
+      const name = entry.Name || entry.File
+      cap.expressions.push(name)
+      jobs.push(loadNative(entry, name))
+    }
+    const results = await Promise.allSettled(jobs)
+    if (results.some(r => r.status === 'rejected')) console.warn('部分预制动作无法读取')
+    cap.motions = cap.motions.filter(n => this.motion.has(n))
+    cap.expressions = cap.expressions.filter(n => this.expression.has(n))
+    m.saveParameters()
+    u.createRenderer(this.canvas.width, this.canvas.height)
+    const renderer = u.getRenderer()
+    renderer.startUp(gl)
+    renderer.setIsPremultipliedAlpha(true)
+    this.matrix = new sdk.CubismMatrix44()
+    await Promise.all(
+      files.Textures.map(async (file, i) => {
+        const image = new Image()
+        image.src = resource(file)
+        await image.decode()
+        if (this.dead) return
+        const texture = gl.createTexture()!
+        this.textures.push(texture)
+        gl.bindTexture(gl.TEXTURE_2D, texture)
+        gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true)
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image)
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR)
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+        gl.generateMipmap(gl.TEXTURE_2D)
+        gl.bindTexture(gl.TEXTURE_2D, null)
+        renderer.bindTexture(i, texture)
+      }),
+    )
+    m.update()
+    this.measure(m)
+    u.setInitialized(true)
+    renderer.loadShaders('/api/shaders/')
+  }
+  private measure(model: SDKObject) {
+    // Fit visible geometry, ignoring blank margins in a large authoring canvas.
+    let xmin = Infinity,
+      xmax = -Infinity,
+      ymin = Infinity,
+      ymax = -Infinity
+    for (let i = 0; i < model.getDrawableCount(); i++) {
+      if (model.getDrawableOpacity(i) < 0.06 || !model.getDrawableDynamicFlagIsVisible(i)) continue
+      const xy: Float32Array = model.getDrawableVertices(i)
+      for (let j = 0; j < xy.length; j += 2) {
+        xmin = Math.min(xmin, xy[j])
+        xmax = Math.max(xmax, xy[j])
+        ymin = Math.min(ymin, xy[j + 1])
+        ymax = Math.max(ymax, xy[j + 1])
+      }
+    }
+    if (!Number.isFinite(xmin) || xmax <= xmin || ymax <= ymin) {
+      const info = model.getModel().canvasinfo
+      xmin = -info.CanvasOriginX / info.PixelsPerUnit
+      xmax = xmin + model.getCanvasWidth()
+      ymax = info.CanvasOriginY / info.PixelsPerUnit
+      ymin = ymax - model.getCanvasHeight()
+    }
+    this.view = { x: (xmin + xmax) / 2, y: (ymin + ymax) / 2, w: xmax - xmin, h: ymax - ymin }
+  }
+  hit(x: number, y: number) {
+    const px = (x * 2 - 1 - this.matrix.getArray()[12]) / this.matrix.getArray()[0]
+    const py = (1 - y * 2 - this.matrix.getArray()[13]) / this.matrix.getArray()[5]
+    const m = this.user.getModel()
+    for (const area of this.areas) {
+      const index = m.getDrawableIndex(this.sdk.CubismFramework.getIdManager().getId(area.Id))
+      if (index < 0) continue
+      const data: Float32Array = m.getDrawableVertices(index)
+      let x0 = Infinity,
+        x1 = -Infinity,
+        y0 = Infinity,
+        y1 = -Infinity
+      for (let i = 0; i < data.length; i += 2) {
+        x0 = Math.min(x0, data[i])
+        x1 = Math.max(x1, data[i])
+        y0 = Math.min(y0, data[i + 1])
+        y1 = Math.max(y1, data[i + 1])
+      }
+      if (x0 <= px && px <= x1 && y0 <= py && py <= y1) return area.Name
+    }
+    return y < 0.34 ? 'Head' : 'Body'
+  }
+  // Offline only. Capture evaluated drawable values via public Web Framework methods.
+  // The desktop render loop and device protocol never export geometry.
+  meshSnapshot(id: string, values: Record<string, number>) {
+    const model = this.user.getModel()
+    const order = model.getRenderOrders(),
+      masks = model.getDrawableMasks(),
+      counts = model.getDrawableMaskCounts()
+    const array = (values: Float32Array) => Array.from(values, x => Math.round(x * 1e6) / 1e6)
+    const drawables = []
+    for (let i = 0; i < model.getDrawableCount(); i++) {
+      drawables.push({
+        id: model.getDrawableId(i).getString(),
+        index: i,
+        texture_index: model.getDrawableTextureIndex(i),
+        render_order: order[i],
+        opacity: model.getDrawableOpacity(i),
+        visible: model.getDrawableDynamicFlagIsVisible(i),
+        culling: model.getDrawableCulling(i),
+        inverted: model.getDrawableInvertedMaskBit(i),
+        color_blend: model.getDrawableColorBlend(i),
+        alpha_blend: model.getDrawableAlphaBlend(i),
+        vertex_count: model.getDrawableVertexCount(i),
+        index_count: model.getDrawableVertexIndexCount(i),
+        positions: array(model.getDrawableVertexPositions(i)),
+        uvs: array(model.getDrawableVertexUvs(i)),
+        indices: Array.from(model.getDrawableVertexIndices(i)),
+        masks: Array.from(masks[i] || []).slice(0, counts[i]),
+      })
+    }
+    return {
+      format: 'el2d-lite.drawable-snapshot',
+      format_version: 1,
+      coordinate_space: 'cubism_normalized',
+      backend: 'acrybit_web',
+      model_name: id,
+      parameter_overrides: values,
+      drawable_count: drawables.length,
+      drawables,
+    }
+  }
+  activeExpression?: string
+  action(name: string, expression: boolean) {
+    const u = this.user
+    if (expression && this.expression.has(name)) {
+      u._expressionManager.startMotion(this.expression.get(name), false)
+      this.expressionTime = 3.25
+      this.activeExpression = name
+    } else if (this.motion.has(name)) {
+      u._motionManager.startMotionPriority(this.motion.get(name), false, 3)
+    }
+  }
+  stop() {
+    if (!this.user) return
+    this.carried = this.capabilities.parameters.map(p => p.current)
+    this.decay = 0.32
+    this.blend = this.expressionTime = 0
+    this.activeExpression = undefined
+    this.user._motionManager.stopAllMotions()
+    this.user._expressionManager.stopAllMotions()
+  }
+  render(frame: Frame, dt: number, native: boolean) {
+    const gl = this.gl,
+      u = this.user,
+      m = u.getModel(),
+      renderer = u.getRenderer()
+    const { width: w, height: h } = this.canvas
+    if (this.size !== w + '/' + h) {
+      this.size = w + '/' + h
+      u.setRenderTargetSize(w, h)
+      const v = this.view,
+        scale = Math.min((w / v.w) * 0.975, (h / v.h) * 0.975)
+      this.matrix.scale((2 * scale) / w, (2 * scale) / h)
+      this.matrix.translate((-v.x * 2 * scale) / w, (-v.y * 2 * scale) / h)
+    }
+    // The saved neutral state never includes procedural offsets or physics.
+    m.loadParameters()
+    const playing = native && !u._motionManager.isFinished()
+    if (playing) u._motionManager.updateMotion(m, dt)
+    this.blend = lerp(this.blend, playing ? 1 : 0, 1 - Math.exp(-dt * 14))
+    const carry = smooth(this.decay / 0.32)
+    this.decay = Math.max(0, this.decay - dt)
+    const params = this.capabilities.parameters
+    for (let i = 0; i < params.length; i++) {
+      const p = params[i],
+        val = frame.values.get(p.id) ?? p.default
+      const driven = frame.weights.get(p.id) || 0
+      const w =
+        driven * (p.semantic === 'mouth.open' || p.semantic.startsWith('gaze') ? 1 : 1 - this.blend * 0.86)
+      let value = lerp(m.getParameterValueByIndex(i), val, w)
+      if (carry && this.carried) value = lerp(value, this.carried[i], carry)
+      m.setParameterValueByIndex(i, value)
+    }
+    if (native && this.expressionTime > 0) {
+      u._expressionManager.updateMotion(m, dt)
+      this.expressionTime -= dt
+      if (this.expressionTime <= 0) this.stop()
+    }
+    if (frame.physics && u._physics) u._physics.evaluate(m, dt)
+    if (u._pose) u._pose.updateParameters(m, dt)
+    m.update()
+    for (let i = 0; i < params.length; i++) {
+      const p = params[i]
+      p.current = clamp(m.getParameterValueByIndex(i), p.min, p.max)
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+    gl.viewport(0, 0, w, h)
+    gl.clearColor(0, 0, 0, 0)
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT)
+    renderer.setMvpMatrix(this.matrix)
+    renderer.setRenderState(null, [0, 0, w, h])
+    renderer.drawModel('/api/shaders/')
+  }
+  dispose() {
+    this.dead = true
+    if (this.user) {
+      this.user.release()
+      this.user = null
+    }
+    for (const clip of [...this.motion.values(), ...this.expression.values()]) clip?.release()
+    this.setting?.release()
+    for (const texture of this.textures) this.gl.deleteTexture(texture)
+    this.gl?.getExtension('WEBGL_lose_context')?.loseContext()
+  }
+}

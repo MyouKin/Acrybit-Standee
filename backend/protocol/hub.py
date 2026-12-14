@@ -1,0 +1,257 @@
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import hmac
+import json
+import secrets
+import time
+from dataclasses import dataclass, field
+from typing import Literal
+
+from fastapi import WebSocket, WebSocketDisconnect
+from pydantic import Field
+
+from backend.config import Schema
+from backend.protocol.frames import VERSION, Display, header
+from backend.protocol.pose import Label, PoseEvent
+
+
+class Hello(Schema):
+    type: Literal["hello"]
+    version: Literal[1]
+    code: str = Field(max_length=100)
+    mode: Literal["frames", "pose"] = "frames"
+    display: Display | None = None
+    gestures: list[Label] = Field(default_factory=list, max_length=64)
+    expressions: list[Label] = Field(default_factory=list, max_length=64)
+
+
+class Button(Schema):
+    type: Literal["button"]
+    button: Literal["tap", "stop"]
+
+
+class Touch(Schema):
+    type: Literal["touch"]
+    x: float = Field(ge=0, le=1)
+    y: float = Field(ge=0, le=1)
+
+
+@dataclass(eq=False)
+class Client:
+    socket: WebSocket
+    hello: Hello
+    queue: asyncio.Queue = field(default_factory=lambda: asyncio.Queue(maxsize=1))
+    ready: asyncio.Event = field(default_factory=asyncio.Event)
+    in_flight: int | None = None
+    dropped: int = 0
+    send_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+
+    async def transmit(self, value):
+        async with asyncio.timeout(8), self.send_lock:
+            if isinstance(value, bytes):
+                await self.socket.send_bytes(value)
+            else:
+                await self.socket.send_json(value)
+
+    def push(self, value):
+        if self.queue.full():
+            self.queue.get_nowait()
+            self.dropped += 1
+        self.queue.put_nowait(value)
+
+    async def send_frames(self):
+        self.ready.set()
+        while True:
+            # Bound both the server queue and the amount sent into OS buffers.
+            await asyncio.wait_for(self.ready.wait(), 8)
+            value = await self.queue.get()
+            if isinstance(value, bytes):
+                self.in_flight = header(value)[0]
+                self.ready.clear()
+            await self.transmit(value)
+
+
+class DisplayHub:
+    def __init__(self):
+        self.code = secrets.token_hex(6).upper()
+        self.host: WebSocket | None = None
+        self.clients: set[Client] = set()
+        self.owner_display = Display()
+        self.options = self.owner_display.model_copy()
+        self.capabilities = {"gestures": [], "expressions": []}
+        self.lock = asyncio.Lock()
+
+    def configure(self, display: Display):
+        self.owner_display = display
+        self.options = display.model_copy()
+
+    def info(self):
+        return {
+            "code": self.code,
+            "device_count": len(self.clients),
+            "display": self.options.model_dump(),
+            "dropped": sum(c.dropped for c in self.clients),
+        }
+
+    async def send_host(self, event):
+        async with self.lock:
+            if self.host:
+                with contextlib.suppress(RuntimeError, WebSocketDisconnect, OSError):
+                    await self.host.send_json(event)
+
+    async def demand(self):
+        await self.send_host(
+            {
+                "type": "demand",
+                "frames": sum(c.hello.mode == "frames" for c in self.clients),
+                "poses": sum(c.hello.mode == "pose" for c in self.clients),
+                "display": self.options.model_dump(),
+            }
+        )
+
+    async def reset(self):
+        self.code = secrets.token_hex(6).upper()
+        previous = list(self.clients)
+        self.clients.clear()
+        self.options = self.owner_display.model_copy()
+        for c in previous:
+            with contextlib.suppress(RuntimeError, WebSocketDisconnect, OSError):
+                await c.socket.close(4001)
+        await self.demand()
+
+    def shared(self, hello: Hello):
+        return {
+            key: sorted(set(values).intersection(getattr(hello, key)))
+            for key, values in self.capabilities.items()
+        }
+
+    async def receive_host(self, ws: WebSocket):
+        await ws.accept()
+        old, self.host = self.host, ws
+        if old:
+            with contextlib.suppress(RuntimeError):
+                await old.close(4000)
+        await self.demand()
+        try:
+            while self.host is ws:
+                msg = await ws.receive()
+                if self.host is not ws or msg["type"] == "websocket.disconnect":
+                    break
+                if (frame := msg.get("bytes")) is not None:
+                    header(frame)
+                    for c in self.clients:
+                        if c.hello.mode == "frames":
+                            c.push(frame)
+                elif (raw := msg.get("text")) and len(raw) < 16000:
+                    event = json.loads(raw)
+                    if event["type"] == "capabilities":
+                        self.capabilities = {
+                            key: [v for v in event.get(key, []) if isinstance(v, str) and 0 < len(v) <= 180][
+                                :128
+                            ]
+                            for key in ("gestures", "expressions")
+                        }
+                        for c in list(self.clients):
+                            with contextlib.suppress(
+                                TimeoutError, WebSocketDisconnect, RuntimeError, OSError
+                            ):
+                                await c.transmit({"type": "capabilities", **self.shared(c.hello)})
+                    elif event["type"] == "pose":
+                        try:
+                            pose = PoseEvent.model_validate(event).model_dump(exclude_none=True)
+                        except ValueError:
+                            continue
+                        for c in self.clients:
+                            if c.hello.mode == "pose":
+                                common = self.shared(c.hello)
+                                active = {
+                                    key: [name for name in pose[key] if name in allowed]
+                                    for key, allowed in common.items()
+                                }
+                                c.push({**pose, "version": VERSION, **active})
+        except (WebSocketDisconnect, RuntimeError, KeyError, ValueError, TypeError, OSError):
+            pass
+        finally:
+            if self.host is ws:
+                self.host = None
+
+    async def commands(self, client: Client):
+        last_touch = 0.0
+        while client in self.clients:
+            raw = await asyncio.wait_for(client.socket.receive_text(), timeout=25)
+            if len(raw) > 2048:
+                break
+            event = json.loads(raw)
+            kind = event["type"]
+            if kind == "ack" and client.in_flight is not None and event.get("seq") == client.in_flight:
+                client.in_flight = None
+                client.ready.set()
+            elif kind == "ping":
+                await client.transmit(
+                    {
+                        "type": "pong",
+                        "at": event.get("at"),
+                        "server": int(time.time() * 1000),
+                        "host": bool(self.host),
+                        "dropped": client.dropped,
+                    }
+                )
+            elif kind in ("touch", "button") and time.monotonic() - last_touch > 0.14:
+                validated = (Touch if kind == "touch" else Button).model_validate(event)
+                await self.send_host(validated.model_dump())
+                last_touch = time.monotonic()
+
+    async def receive_device(self, ws: WebSocket):
+        await ws.accept()
+        client = None
+        tasks = []
+        try:
+            raw = await asyncio.wait_for(ws.receive_text(), timeout=5)
+            if len(raw) > 4096:
+                raise ValueError
+            hello = Hello.model_validate_json(raw)
+            if (
+                not hmac.compare_digest(hello.code.strip().upper().encode(), self.code.encode())
+                or len(self.clients) >= 6
+            ):
+                await asyncio.sleep(0.4)
+                await ws.close(4403)
+                return
+            if (
+                hello.mode == "frames"
+                and hello.display
+                and not any(c.hello.mode == "frames" for c in self.clients)
+            ):
+                self.options = hello.display
+            client = Client(ws, hello)
+            self.clients.add(client)
+            await client.transmit(
+                {
+                    "type": "welcome",
+                    "version": VERSION,
+                    "display": self.options.model_dump(),
+                    "host": bool(self.host),
+                    **self.shared(hello),
+                }
+            )
+            await self.demand()
+            tasks = [asyncio.create_task(client.send_frames()), asyncio.create_task(self.commands(client))]
+            # A client which never ACKs cannot retain a slot by sending only heartbeats.
+            done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+            for task in done:
+                task.result()
+        except (WebSocketDisconnect, ValueError, TypeError, KeyError, TimeoutError, RuntimeError, OSError):
+            pass
+        finally:
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+            if client:
+                self.clients.discard(client)
+                if not any(c.hello.mode == "frames" for c in self.clients):
+                    self.options = self.owner_display.model_copy()
+                await self.demand()
+            with contextlib.suppress(RuntimeError, WebSocketDisconnect, OSError):
+                await ws.close()

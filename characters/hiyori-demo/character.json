@@ -1,0 +1,9 @@
+{
+  "id": "hiyori-demo",
+  "name": "桃濑日和",
+  "alt": "Hiyori Momose",
+  "kind": "live2d",
+  "model": "model/Hiyori.model3.json",
+  "greeting": "回来啦。今天想从哪件小事聊起？",
+  "credit": "© Live2D Inc. · Hiyori Momose"
+}

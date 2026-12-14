@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <meta name="theme-color" content="#191929" />
+    <title>Acrybit · 显示终端</title>
+    <link rel="stylesheet" href="terminal.css" />
+    <script type="module" src="terminal.js"></script>
+  </head>
+  <body>
+    <header>
+      <b
+        ><svg viewBox="0 0 26 26" aria-hidden="true">
+          <path fill="#ac9fff" d="M10 3Q13-1 16 3L25 20Q26 24 22 24H4Q0 24 1 20Z" />
+          <path fill="white" d="M13 7Q13 14 20 14Q13 14 13 21Q13 14 6 14Q13 14 13 7" /></svg
+        >Acrybit</b
+      >
+      <span>显示终端</span>
+      <em id="state" role="status">等待配对</em>
+    </header>
+    <main>
+      <canvas width="240" height="320" title="触摸回传"></canvas>
+      <form id="pair">
+        <strong>连接立牌</strong>
+        <p>在电脑端「工作室 → 设备」查看配对码</p>
+        <input
+          type="text"
+          id="pass"
+          aria-label="配对码"
+          autocomplete="off"
+          autocapitalize="characters"
+          pattern="[A-Fa-f0-9]{12}"
+          maxlength="12"
+          required
+          placeholder="12 位配对码"
+        />
+        <p id="error"></p>
+        <button>连接</button>
+      </form>
+      <button id="expand" title="全屏查看，双击画面恢复" aria-label="全屏">
+        <svg viewBox="0 0 20 20" stroke="currentColor" fill="none" stroke-width="1.7">
+          <path d="M3 8V3H8M12 3H17V8M17 12V17H12M8 17H3V12" />
+        </svg>
+      </button>
+    </main>
+    <footer>
+      <div class="metrics">
+        <div><output id="fps">—</output><small>FPS</small></div>
+        <div><output id="band">—</output><small>Mbit/s</small></div>
+        <div><output id="delay">—</output><small>显示延迟 ms</small></div>
+        <div><output id="loss">0</output><small>丢帧</small></div>
+      </div>
+      <div class="controls">
+        <select id="preset" aria-label="模拟设备">
+          <option value="auto">跟随主机</option>
+          <option value="s3">S3 · 240 × 320 · 10 FPS</option>
+          <option value="p4">P4 · 480 × 800 · 24 FPS</option>
+        </select>
+        <select id="format" aria-label="图像格式">
+          <option value="jpeg">JPEG</option>
+          <option value="rgb565">RGB565</option>
+          <option value="png">PNG</option>
+        </select>
+        <button id="disconnect">断开</button>
+      </div>
+      <div class="note">
+        <span id="details">等待主机画面</span><button id="stop" disabled>打断</button
+        ><button id="outage">模拟断网 3 秒</button>
+      </div>
+    </footer>
+  </body>
+</html>

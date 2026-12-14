@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>Acrybit · 模型检查</title>
+    <style>
+      body {
+        margin: 0;
+        font: 14px system-ui;
+        color: #36314c;
+        background: #f5f4ff;
+      }
+      h2,
+      pre {
+        margin: 1rem;
+      }
+      figure {
+        display: inline-flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 4px;
+        margin: 8px;
+      }
+      figure canvas {
+        width: 180px;
+        border-radius: 16px;
+        background: linear-gradient(#cdddfa, #f9ebff);
+      }
+      pre {
+        white-space: pre-wrap;
+        font-size: 12px;
+      }
+    </style>
+  </head>
+  <body>
+    <h2>正在检查模型…</h2>
+    <main></main>
+    <pre></pre>
+    <script type="module" src="/src/avatar/review.ts"></script>
+  </body>
+</html>

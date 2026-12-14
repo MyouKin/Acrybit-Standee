@@ -1,0 +1,18 @@
+{
+  "default_emotion": "neutral",
+  "amplitude": 0.9,
+  "blink_seconds": 3.2,
+  "breath": 0.55,
+  "expression": 0.85,
+  "activity": 0.8,
+  "idle": true,
+  "proactive_minutes": 0,
+  "absent": "rest",
+  "tempo": 1,
+  "styles": {
+    "happy": 1.1,
+    "shy": 0.65,
+    "sleepy": 0.45,
+    "sad": 0.5
+  }
+}

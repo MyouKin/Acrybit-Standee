@@ -1,0 +1,286 @@
+* {
+  box-sizing: border-box;
+}
+:root {
+  font:
+    14px/1.45 system-ui,
+    'Noto Sans CJK SC',
+    sans-serif;
+  color-scheme: dark;
+  background: #191929;
+  color: #f5f3ff;
+}
+body {
+  display: flex;
+  flex-direction: column;
+  max-width: 720px;
+  margin: 0 auto;
+  height: 100vh;
+  height: 100dvh;
+  padding: env(safe-area-inset-top, 0) max(18px, env(safe-area-inset-right, 0)) env(safe-area-inset-bottom, 0)
+    max(18px, env(safe-area-inset-left, 0));
+  user-select: none;
+}
+header,
+b,
+.metrics,
+.note,
+.controls {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+header {
+  padding: 16px 0;
+}
+header span,
+.note {
+  font-size: 12px;
+  color: #bfbad2;
+}
+header svg {
+  width: 24px;
+  height: 24px;
+}
+b {
+  letter-spacing: -0.5px;
+  font-size: 18px;
+  gap: 6px;
+}
+em {
+  font-style: normal;
+  font-size: 12px;
+  margin-left: auto;
+  border-radius: 24px;
+  padding: 5px 10px;
+  color: #edc8fb;
+  background: #423559;
+}
+.on em {
+  color: #8df0dc;
+  background: #233f41;
+}
+main {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  min-height: 0;
+  flex: 1;
+  background: #10101d;
+  border-radius: 18px;
+  overflow: hidden;
+}
+canvas {
+  max-width: 100%;
+  max-height: 100%;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  cursor: pointer;
+  touch-action: none;
+  border: 0;
+}
+footer {
+  padding: 14px 0;
+}
+.metrics {
+  padding: 0 0 14px;
+}
+.metrics div {
+  flex: 1;
+  text-align: center;
+  border-left: 1px solid #38374d;
+}
+.metrics div:first-child {
+  border: 0;
+}
+output {
+  font-size: 19px;
+  font-weight: 620;
+  font-variant-numeric: tabular-nums;
+}
+small {
+  display: block;
+  color: #aca9c7;
+  font-size: 11px;
+}
+button,
+input,
+select {
+  font: inherit;
+  cursor: pointer;
+  padding: 9px 10px;
+  border-radius: 10px;
+  border: 1px solid #39394d;
+  min-width: 0;
+  color: inherit;
+  background: #27273a;
+}
+button:hover {
+  background: #403d5e;
+}
+button:disabled {
+  opacity: 0.42;
+  cursor: default;
+}
+#preset {
+  flex: 1;
+}
+select {
+  font-size: 13px;
+}
+#disconnect {
+  background: #514599;
+  border: none;
+  min-width: 67px;
+}
+#stop,
+#outage {
+  background: none;
+  color: #b5a5ff;
+  border: 0;
+  padding: 0;
+}
+.note {
+  justify-content: space-between;
+  margin-top: 12px;
+  gap: 4px;
+  font-variant-numeric: tabular-nums;
+}
+form {
+  position: absolute;
+  inset: 0;
+  background: #202034;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+}
+form strong {
+  font-size: 22px;
+}
+p {
+  font-size: 12px;
+  color: #bdbad2;
+}
+#error {
+  color: #ffbdd4;
+}
+form input,
+form button {
+  width: 80%;
+  max-width: 255px;
+  text-align: center;
+}
+form input {
+  font-size: 17px;
+  letter-spacing: 3px;
+  text-transform: uppercase;
+  background: #141427;
+}
+form button {
+  background: #7362de;
+  border: 0;
+}
+[hidden] {
+  display: none;
+}
+#expand {
+  position: absolute;
+  top: max(10px, env(safe-area-inset-top, 0px));
+  right: max(10px, env(safe-area-inset-right, 0px));
+  line-height: 0;
+  border: none;
+  background: #21213580;
+  opacity: 0.65;
+}
+#expand svg {
+  width: 17px;
+  height: 17px;
+}
+body.wide {
+  max-width: none;
+  padding: 0;
+}
+.wide header,
+.wide footer {
+  display: none;
+}
+.wide main {
+  border-radius: 0;
+}
+.wide #expand {
+  opacity: 0;
+}
+.wide main:hover #expand {
+  opacity: 0.75;
+}
+@media (max-width: 370px) {
+  body {
+    padding-left: max(8px, env(safe-area-inset-left));
+    padding-right: max(8px, env(safe-area-inset-right));
+  }
+  .controls {
+    gap: 6px;
+  }
+  select {
+    padding: 8px 4px;
+  }
+  header span {
+    display: none;
+  }
+  .note {
+    font-size: 10px;
+  }
+}
+body:not(.on):not(.wide) #expand {
+  display: none;
+}
+@media (pointer: coarse) {
+  .wide #expand,
+  .wide main:hover #expand {
+    opacity: 0.48;
+  }
+  #expand {
+    min-width: 42px;
+    min-height: 42px;
+  }
+  .note button {
+    min-height: 28px;
+  }
+  footer {
+    padding-bottom: 8px;
+  }
+}
+@media (max-height: 520px) {
+  header {
+    padding: 6px 0;
+  }
+  .metrics {
+    display: none;
+  }
+  footer {
+    padding: 6px 0;
+  }
+  .note {
+    margin-top: 4px;
+  }
+  form {
+    gap: 6px;
+    overflow-y: auto;
+  }
+  form p {
+    margin: 0;
+  }
+  form strong {
+    font-size: 18px;
+  }
+}
+@media (max-height: 320px) {
+  header,
+  body:has(form:not([hidden])) footer {
+    display: none;
+  }
+}

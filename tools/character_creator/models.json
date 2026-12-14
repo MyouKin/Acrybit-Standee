@@ -1,0 +1,168 @@
+{
+  "layers": {
+    "repo": "24yearsold/seethroughv0.0.2_layerdiff3d_nf4",
+    "commit": "96f9311ff449dc86cfaba101ce4dfb4fd4958b80",
+    "license": "openrail++",
+    "files": {
+      "LICENSE": [
+        43573,
+        "2d790a3b07108d59b1a76f1e2f2954924aa88a20"
+      ],
+      "NOTICE": [
+        2568,
+        "161ed9620d1d8466262e3bec1a84432fe1b2b55f"
+      ],
+      "README.md": [
+        2763,
+        "b740cbc03fc348047981df33570ae2230e296c6f"
+      ],
+      "model_index.json": [
+        668,
+        "3bf962198a9bcee304310516457916338f909520"
+      ],
+      "scheduler/scheduler_config.json": [
+        992,
+        "ed256528d77fda40249c8ab68434fa2e0178aaff"
+      ],
+      "text_encoder/config.json": [
+        1036,
+        "4adbe56868f6be11c47afe916d28dd109f68d8d9"
+      ],
+      "text_encoder/model.safetensors": [
+        124089024,
+        "2a54f4b63f049d5f219b258c2cbdbc32576d3b99d87406d3c6537706eb7c75a2"
+      ],
+      "text_encoder_2/config.json": [
+        1046,
+        "bdda46e43518bc8b7ed982426cbde2fe22267c2d"
+      ],
+      "text_encoder_2/model.safetensors": [
+        485089576,
+        "f020fa75fa059f09b666bb4afa75c9637425a304a3e37c03e5fc979c2e07cdf7"
+      ],
+      "tokenizer/merges.txt": [
+        524619,
+        "76e821f1b6f0a9709293c3b6b51ed90980b3166b"
+      ],
+      "tokenizer/special_tokens_map.json": [
+        585,
+        "b5018cd2c0d0f31e08ba78d639e05736101ca08a"
+      ],
+      "tokenizer/tokenizer_config.json": [
+        755,
+        "0ad88c5e80ee19b52006a7330ae588a34a399848"
+      ],
+      "tokenizer/vocab.json": [
+        1059962,
+        "469be27c5c010538f845f518c4f5e8574c78f7c8"
+      ],
+      "tokenizer_2/merges.txt": [
+        524619,
+        "76e821f1b6f0a9709293c3b6b51ed90980b3166b"
+      ],
+      "tokenizer_2/special_tokens_map.json": [
+        574,
+        "eaf8780e3c90b1af01a8574bf8596a9acebe6858"
+      ],
+      "tokenizer_2/tokenizer_config.json": [
+        906,
+        "dc097ae967f931ac94b3762db0073a76abf66b41"
+      ],
+      "tokenizer_2/vocab.json": [
+        1059962,
+        "469be27c5c010538f845f518c4f5e8574c78f7c8"
+      ],
+      "trans_vae/config.json": [
+        139,
+        "b87fabc870d5f3ed2a0c9990d168394693ac7fac"
+      ],
+      "trans_vae/diffusion_pytorch_model.safetensors": [
+        210639792,
+        "925ffed4df7b2f57dbb549ac1ef374a26a1ead8d247eaf054dab641f82a8e0b7"
+      ],
+      "unet/config.json": [
+        2527,
+        "e5d4ae1838c42de6c5dfdb1926690b6c65896afb"
+      ],
+      "unet/diffusion_pytorch_model.safetensors": [
+        2774123207,
+        "854ce2d0cb639416b9e5eadf95c4eef3ce6ac00c3bb6eee7e7cf8034723b7565"
+      ],
+      "vae/config.json": [
+        932,
+        "52868beadc84182071c8bc41804560dac30bc660"
+      ],
+      "vae/diffusion_pytorch_model.safetensors": [
+        167335590,
+        "ce4b137acad050c9072769cfb02fdc6ecb8dc0957586db5f6fab71d18103ccc1"
+      ]
+    }
+  },
+  "depth": {
+    "repo": "24yearsold/seethroughv0.0.1_marigold_nf4",
+    "commit": "e53b344b5aa5beec7c141bd5601decaaff0898c9",
+    "license": "openrail++",
+    "files": {
+      "LICENSE": [
+        39476,
+        "24e5fefc588f12a20c05a467a1c7c4c4955d7af4"
+      ],
+      "NOTICE": [
+        2126,
+        "be7c302371b15ba2d7a2983c8ae62e7376db35b5"
+      ],
+      "README.md": [
+        2708,
+        "dd254825d9fa7fd59e7b35f40a934b1d35c19545"
+      ],
+      "model_index.json": [
+        499,
+        "503a2ec28d6d20759efc004ee4be4cfd224a48d3"
+      ],
+      "scheduler/scheduler_config.json": [
+        538,
+        "077bfbd780f0c0a7898ae7a1a7197c79aed8a48b"
+      ],
+      "text_encoder/config.json": [
+        1031,
+        "08b551f0d2304d55817bc8ab5cd77ee183f430c7"
+      ],
+      "text_encoder/model.safetensors": [
+        264872716,
+        "acae8b5f8324c2bc87ad94a1cfc8495ce2b8d31b25aa6623f8da0bf1677cc95b"
+      ],
+      "tokenizer/merges.txt": [
+        524619,
+        "76e821f1b6f0a9709293c3b6b51ed90980b3166b"
+      ],
+      "tokenizer/special_tokens_map.json": [
+        460,
+        "ae0c5be6f35217e51c4c000fd325d8de0294e99c"
+      ],
+      "tokenizer/tokenizer_config.json": [
+        886,
+        "94655315ab76e016a2ae4c594e13df5c54342183"
+      ],
+      "tokenizer/vocab.json": [
+        1059962,
+        "469be27c5c010538f845f518c4f5e8574c78f7c8"
+      ],
+      "unet/config.json": [
+        2571,
+        "ad7c1bcd6a74a108052015d6041a54c6da2bf712"
+      ],
+      "unet/diffusion_pytorch_model.safetensors": [
+        1494967495,
+        "b66d2601bed0be56b4e17bc38487baf30f458eb91b2934479a2c75efecab8937"
+      ],
+      "vae/config.json": [
+        919,
+        "3de849a1cb61c767c47ce3ebf54507975ba32414"
+      ],
+      "vae/diffusion_pytorch_model.safetensors": [
+        167335590,
+        "8d0c34f57abe50f323040f2366c8e22b941068dcdf53c8eb1d6fafb838afecb7"
+      ]
+    }
+  }
+}

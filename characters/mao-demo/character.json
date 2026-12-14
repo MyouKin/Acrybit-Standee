@@ -1,0 +1,9 @@
+{
+  "id": "mao-demo",
+  "name": "虹色茉央",
+  "alt": "Niziiro Mao",
+  "kind": "live2d",
+  "model": "model/Mao.model3.json",
+  "greeting": "今天也来一起收集闪闪发光的小事吧。",
+  "credit": "© Live2D Inc. · Niziiro Mao"
+}
