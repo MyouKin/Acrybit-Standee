@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>Acrybit Mini · 立牌设计室</title>
+<style>__STYLE__</style>
+</head>
+<body>
+<header>
+ <div class="logo">__MARK__ Acrybit</div><span class="bar"></span><span class="crumb">立牌设计室</span>
+ <nav><a class="action" href="./exploded.html"><i data-icon="layers"></i>部件拆解</a>
+ <button id="rotate" class="primary"><i data-icon="cube"></i>查看 3D</button></nav>
+</header>
+<main>
+<section class="layout">
+  <section class="showcase">
+   <div class="hero">
+    <img id="photo" alt="">
+    <div class="floatTag"><span id="step"></span><strong id="view"></strong></div>
+    <div class="tools">
+     <button id="expand" aria-label="查看大图" title="查看大图"><i data-icon="expand"></i></button>
+     <a href="#" id="save" title="保存当前渲染图" aria-label="保存当前渲染图"><i data-icon="save"></i></a>
+    </div>
+    <button id="before" aria-label="上一张"><i data-icon="left"></i></button><button id="after" aria-label="下一张"><i data-icon="right"></i></button>
+   </div>
+   <div id="gallery" aria-label="渲染视角"></div>
+  </section>
+  <section class="brief">
+   <div class="kicker">ACRYBIT &nbsp; / &nbsp; INDUSTRIAL DESIGN &nbsp; 02</div>
+   <div class="headline"><h1>Mini</h1><span class="finish"><i></i>月白紫</span></div>
+   <div class="subtitle">4.39″ AMOLED &nbsp; · &nbsp; 568 × 1210 &nbsp; · &nbsp; 中置后摄</div>
+   <div class="size">
+    <div><b>50.33</b><span>宽度 mm</span></div>
+    <div><b>104.75</b><span>高度 mm</span></div>
+    <div class="accent"><b>7.80</b><span>目标厚度 mm</span></div>
+   </div>
+   <div class="detail" aria-live="polite">
+    <h2 id="title"></h2><p id="copy"></p>
+    <div id="spec"></div>
+   </div>
+   <div class="quick"><button data-show="bottom">底部接口<i data-icon="arrow"></i></button>
+    <button data-show="dock">转向底座<i data-icon="arrow"></i></button>
+    <a href="#fit">厚度分析<i data-icon="down"></i></a>
+   </div>
+   <p class="note">工业设计样机方案 · USB-C 外接供电 · 未装电池</p>
+  </section>
+</section>
+<section id="fit" class="fit">
+  <div class="heading"><div><div class="kicker">01 &nbsp; / &nbsp; PACKAGING</div><h2>厚度从哪里省下来</h2></div><div class="badge">相较上一版减薄 3.15 mm</div></div>
+  <div class="compare">
+    <div>
+     <div class="choices" id="choices"></div>
+     <div id="stack"></div>
+     <div class="legend"><span>玻璃与胶</span><span>AMOLED</span><span>内腔</span><span>背盖</span></div>
+    </div>
+    <div class="blurb">
+      <h3 id="scheme"></h3><p id="reason"></p>
+      <p id="sum"></p>
+      <small>仅对比厚度预算，三维模型采用 7.80 mm 方案。</small>
+    </div>
+  </div>
+  <div class="zones">
+    <article><span>上部 &nbsp; / &nbsp; 主控</span><b>39 × 30 mm</b><p>核心板移到镜头上方，与底部排线错开。天线贴在背盖上缘，按空间另配短同轴线。</p></article>
+    <article><span>中央 &nbsp; / &nbsp; 后摄</span><b>4.52 ± 0.20 mm</b><p>支架中央镂空，镜头与显示区中心对齐。按最高 4.72 mm 计算，5.50 mm 内腔余 0.78 mm，前后共用。</p></article>
+    <article><span>下部 &nbsp; / &nbsp; 接口</span><b>40 × 31 mm</b><p>下板背面接相机，正面接屏幕，底边为沉板 USB-C。排线弯曲、屏幕连接器和插头公差需要实物复核。</p></article>
+  </div>
+</section>
+<section class="foot">
+ <div><div class="kicker">02 &nbsp; / &nbsp; TYPE-C</div><h2>离座也能供电</h2>
+  <p>直插电源线时，用机身底边的 USB-C 母座。放回桌面时，底座的公头从下方插入，线缆从背后水平引出。两侧托肩和后挡支撑机身。</p>
+  <p>固定线末端同为 USB-C 公头，图中缩短了线长。底座内部转接板只规划供电。插拔寿命、倾覆稳定性、供电识别与温升尚未验证。</p>
+  <div class="links"><a href="https://gct.co/files/drawings/usb4500.pdf" target="_blank" rel="noreferrer">USB4500 母座图纸 ↗</a><a href="https://gct.co/files/drawings/usb4151.pdf" target="_blank" rel="noreferrer">USB4151 公头图纸 ↗</a></div>
+ </div>
+ <div class="insets"><button data-show="bottom"><img id="insetBody" alt="机身底部"><span>沉板母座</span></button><button data-show="dock"><img id="insetDock" alt="独立竖插公头"><span>90° 转向底座</span></button></div>
+</section>
+<footer><span>外观与空间评估用，实际尺寸以打样为准。</span><a href="./Acrybit-Mini.blend" download>Blender 源文件 ↓</a><a href="./Acrybit-Dock.blend" download>独立底座 ↓</a><a href="./Acrybit-Mini.glb" download>外观 GLB ↓</a><a href="./exploded.html">厂商资料与拆解 ↗</a></footer>
+</main>
+<dialog id="modal">
+ <div class="toolbar"><b id="modalTitle"></b><button id="close" title="关闭" aria-label="关闭"><i data-icon="close"></i></button></div>
+ <section id="space"></section>
+</dialog>
+<script>__VIEWER__</script>
+<script>const bundle=__BUNDLE__</script>
+<script>__CODE__</script>
+</body></html>

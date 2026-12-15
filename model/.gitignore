@@ -1,0 +1,10 @@
+# Local design renders and models embed private artwork and reference images.
+/assets/
+/renders/
+/tmp/
+/archive/
+*.blend*
+*.glb
+/index.html
+/exploded.html
+/*.png

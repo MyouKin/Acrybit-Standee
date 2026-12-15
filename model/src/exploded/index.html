@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Acrybit Mini · 部件拆解</title>
+<style>__CSS__</style></head>
+<body>
+<header>
+ <a href="./index.html" title="返回整机设计" class="brand">__BRAND__</a><span class="cut"></span><b>Mini</b><span class="sep">/</span><span>部件拆解</span>
+ <div class="spacer"></div>
+ <button id="print" class="outline" title="另存当前视角的带标注图片"><span data-icon="download"></span><span>导出标注图</span></button>
+ <button id="zoomAll" class="solid" title="放大总图"><span data-icon="expand"></span><span>放大查看</span></button>
+</header>
+<main>
+ <div id="plateHead"><div class="brand">__PLATELOGO__</div><span class="cut"></span><b>Mini</b><div class="spacer"></div><span id="plateId"></span><span class="cut"></span><strong>4.39″ &nbsp; / &nbsp; 月白紫</strong></div>
+ <div class="upper">
+ <section class="art">
+   <div class="command">
+     <div class="angles"><button id="front">正向</button><button id="rear">背向</button></div>
+     <div class="key"><span class="dot"></span>现有型号<span class="dot custom"></span>定制概念</div>
+     <button id="labels" aria-pressed="true"><span data-icon="pin"></span><span id="labelTxt">隐藏标注</span></button>
+   </div>
+   <div id="scene">
+     <img id="hero" alt="Acrybit Mini 全部九组部件的拆解渲染" draggable="false">
+     <div id="targets"></div>
+     <div id="annotations"></div>
+   </div>
+   <div class="caption"><span id="orient"></span><div class="spacer"></div><span class="meta">4.39″ &nbsp; · &nbsp; 568 × 1210</span></div>
+   <div id="directory"></div>
+ </section>
+ <aside>
+   <div id="direction"><span id="num"></span><span id="type"></span><div class="spacer"></div><button id="prev" aria-label="上一个部件" data-icon="prev"></button><button id="next" aria-label="下一个部件" data-icon="next"></button></div>
+   <h1 id="title"></h1><div id="model"></div>
+   <div id="pair"></div>
+   <div id="variants"></div>
+   <div class="dim" id="dim"></div>
+   <p id="fact"></p>
+   <p class="check"><b>打样前核对</b><span id="risk"></span></p>
+   <div id="links"></div>
+ </aside>
+ </div>
+ <section class="below">
+ <div class="readout"><div class="smalltitle">整机外廓假设</div><strong>50.33 × 104.75 <small>mm</small></strong>
+ <div>有效显示区到机身外沿，左右各约 1.48 mm，上边约 1.44 mm。镜头中心距机顶 51.90 mm。</div></div>
+ <div class="readout"><div class="smalltitle">等厚机身预留</div><strong>7.80 <small>mm</small></strong>
+ <div>玻璃 0.70 ＋ 胶 0.15 ＋ 屏 0.75 ＋ 中框 5.50 ＋ 背盖 0.70 mm。装配公差和结构强度待验证。</div></div>
+ <div class="readout"><div class="smalltitle">后摄排线与载板</div><strong>3.28 <small>mm</small></strong>
+ <div>后摄排线两端的深度差。软颈以两段圆弧过渡，下板采用背面相机座。排线折弯及插深待实测。</div></div>
+ </section>
+ <div id="plateFoot"></div>
+ <footer>工业设计原型，按标称轮廓建模。间距为展示而拉开，局部器件按照片近似。尚未完成配合、光学、电气及样机验证。<span>厂商图仅供本地对照，点击来源可查看原始资料。</span></footer>
+</main>
+<dialog id="viewer">
+ <div class="toolrow"><strong id="viewTitle"></strong><div class="spacer"></div><a id="reference" target="_blank" rel="noreferrer">原图出处 ↗</a><button id="less" aria-label="缩小" data-icon="minus"></button><button id="reset" title="适应视口">100%</button><button id="more" aria-label="放大" data-icon="plus"></button><button id="close" aria-label="关闭" data-icon="close"></button></div>
+ <div id="pan"><img id="large" draggable="false" alt=""></div>
+</dialog>
+<script>const data=__DATA__</script>
+<script>__SCRIPT__</script>
+</body></html>
