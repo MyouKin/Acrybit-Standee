@@ -166,7 +166,7 @@ declare global {
       minimize(): void
       fullscreen(): WindowResult
       close(): void
-      simulator(code: string): void
+      simulator(code: string, lab?: boolean): void
     }
   }
 }

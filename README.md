@@ -1,6 +1,6 @@
 # Acrybit · アクリビット
 
-把一张立绘或一位 Live2D 角色放在桌面，和它说话、试动作，或者把同一幅画面送到另一块屏幕。当前版本面向 Ubuntu 桌面。手机可以通过局域网浏览器作为显示终端，ESP32 侧提供线协议、资源转换接口和主机验证工具。
+把一张立绘或一位 Live2D 角色放在桌面，和它说话、试动作，或者把同一幅画面送到另一块屏幕。当前版本面向 Ubuntu 桌面。手机可以通过局域网浏览器作为显示终端，内置 ESP32 选屏模拟器，可以先看自己角色在不同屏幕上的大小，再用乐鑫 QEMU 测试 C 收帧代码。
 
 ## 安装和启动
 
@@ -38,6 +38,14 @@
 | 点击角色或发送新消息 | 打断当前回复并做出新反应 |
 
 窗口预设为 240 × 320、320 × 480、480 × 800、720 × 1280，也支持自定义。工作室展开时会腾出工具区。设备输出的分辨率和帧率可单独设置。
+
+## 先试屏，再买板
+
+1. 进入「工作室 → 设备 → ESP32 选屏模拟器」。自动连接本机，不需要开启局域网、推理或摄像头。选「等比例对比」查看相同画面在各屏上的占比。切到「创意显示」可以试长条、圆形、透明单色、电子纸和点阵。
+2. 回到「单屏预览」，先试 P4 4.3 英寸或 S3 3.5 英寸的 JPEG 档。切换构图、镜像和限速，点击角色测试触摸。换成 RGB565 并限速 8 Mbit/s，观察跳帧。这里的接收帧率来自浏览器，单价和尺寸仅供选型。
+3. 想测 C 代码，可点「导出 QEMU 测试帧」。在项目根目录运行 `python3 tools/esp32_qemu/run.py --frame "/path/to/example.acry"`。省略 `--frame` 及文件路径可先跑彩条，首次在项目内下载约 65 MiB。详见 [C3 虚拟机](tools/esp32_qemu/README.md)。**没有可直接刷入 S3、P4 的整机固件。**
+
+[国内采购清单和板型对比](docs/HARDWARE_CN.md) · [12 款特色屏和亚克力结构](docs/DISPLAY_IDEAS.md) · [模拟器原理与离线纸样](docs/EMBEDDED_PORTING.md)
 
 ## 获取可选组件
 
@@ -123,9 +131,9 @@ ACRYBIT_LLAMA_SERVER=/path/to/llama-server ACRYBIT_MODEL_DIR=/path/to/gguf ./sta
 
 ```bash
 ./scripts/test.sh                 # Python、TypeScript 检查和前端测试
-./scripts/test.sh --gui           # 增加桌面、独立终端、手机布局、窗口及标定端到端检查
+./scripts/test.sh --gui           # 增加桌面、独立终端、手机、选屏模拟器、窗口及标定端到端检查
 .venv/bin/python scripts/package.py
-(cd .local/exports && sha256sum -c Acrybit-0.1.1-source.tar.gz.sha256)
+(cd .local/exports && sha256sum -c Acrybit-0.2.0-source.tar.gz.sha256)
 ```
 
 源码包可以在新目录解压后运行 `cd Acrybit && ./start.sh`。这是带锁文件和安装脚本的源码交付，需要首次准备依赖。私人角色包单独保存，不能仅靠源码还原。

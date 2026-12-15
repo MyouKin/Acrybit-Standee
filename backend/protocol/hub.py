@@ -245,13 +245,17 @@ class DisplayHub:
         except (WebSocketDisconnect, ValueError, TypeError, KeyError, TimeoutError, RuntimeError, OSError):
             pass
         finally:
-            for task in tasks:
-                task.cancel()
-            await asyncio.gather(*tasks, return_exceptions=True)
+            # Cancellation can interrupt even a cleanup await. Release the display
+            # slot and restore the owner preset before yielding to a new hello.
             if client:
                 self.clients.discard(client)
                 if not any(c.hello.mode == "frames" for c in self.clients):
                     self.options = self.owner_display.model_copy()
+            for task in tasks:
+                task.cancel()
+            # Let the cancelled sender/reader finish even on an ASGI disconnect.
+            await asyncio.shield(asyncio.gather(*tasks, return_exceptions=True))
+            if client:
                 await self.demand()
             with contextlib.suppress(RuntimeError, WebSocketDisconnect, OSError):
                 await ws.close()

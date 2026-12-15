@@ -50,6 +50,8 @@ Live2D、Cubism 及相关标识属于 Live2D Inc.，Acrybit 是独立项目。Co
 | [PSD2Live v3.13.2](https://github.com/tsunehimatoi/psd2live/tree/778cd0fe8a74cc7221cecfd83a46a4f5a469f680) | GPL-3.0。使用未修改的 Linux x64 发布程序，命令行以 PSD 与工程目录交换数据，不内嵌其代码。包含的运行库另见发行包。 |
 | [EL2D Lite 89ff8fcc8e41](https://github.com/zidongmo/el2d-lite/tree/89ff8fcc8e41d242d399bd9b79169395f3cbe0d8) | © 2026 EL2D Lite contributors，Apache-2.0。上游含 meshoptimizer 子集，© 2016–2026 Arseny Kapoulkine，MIT。使用生成器和编译的主机运行时，自写姿态适配。分发含其代码的固件需保留相关许可和 NOTICE。 |
 
+[ESP32-C3 验证工具](tools/esp32_qemu/README.md) 调用乐鑫 QEMU、RISC-V GCC、Binutils 和 libslirp0。版本、来源与校验见 [准备脚本](tools/esp32_qemu/run.py)。这些独立工具的可执行文件和库仅在用户运行测试时下载到本机，保留上游许可，不随本项目源码包分发。
+
 制作工具的其他依赖由 [独立锁文件](tools/character_creator/uv.lock) 指定，包括 psd-tools 1.14.2、PyTorch 2.11.0+cu130、torchvision 0.26.0+cu130、bitsandbytes 0.49.2、diffusers 0.37.0 和 transformers 5.0.0。它们及 NVIDIA 运行组件保留上游许可。制作权重的完整提交及逐文件校验见 [models.json](tools/character_creator/models.json)。
 
 [研究来源与接口](docs/REFERENCES.md) 还列出未集成的项目。特别是未复制无明确许可的 Live2D-AutoRig 或 P4 转换器内容，未引入 MintoAI AutoRig，未发布 P4 的非商业授权代码或模型。用户的原始画作、角色 ZIP、工程、预览和设备资产均为独立本机文件。

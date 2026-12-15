@@ -1,6 +1,15 @@
 <script setup lang="ts">
 import { ref, computed, watch, onMounted } from 'vue'
-import { RefreshCw, MonitorSmartphone, Camera, Maximize, Minimize, ChevronsUp, RotateCw } from '@lucide/vue'
+import {
+  RefreshCw,
+  MonitorSmartphone,
+  PanelsTopLeft,
+  Camera,
+  Maximize,
+  Minimize,
+  ChevronsUp,
+  RotateCw,
+} from '@lucide/vue'
 import qr from 'qrcode-generator'
 import { desk, desktop } from '../app/desk'
 import { api, json } from '../network/api'
@@ -62,10 +71,10 @@ async function lan() {
   ip.value = ''
   enlarged.value = false
 }
-function open() {
+function open(lab = false) {
   const code = ui.device!.code
-  if (window.stand) window.stand.simulator(code)
-  else window.open('/terminal/#' + code, '_blank', 'noopener,noreferrer')
+  if (window.stand) window.stand.simulator(code, lab)
+  else window.open((lab ? '/terminal/lab.html#' : '/terminal/#') + code, '_blank', 'noopener,noreferrer')
 }
 async function rotate() {
   ui.device = await api<Device>('display/rotate', { method: 'POST' })
@@ -84,7 +93,8 @@ watch(
 <template>
   <div class="heading"><h3>显示与设备</h3></div>
   <div v-if="ui.device">
-    <button class="primary wide" @click="open"><MonitorSmartphone />打开独立模拟终端</button>
+    <button class="primary wide" @click="open(true)"><PanelsTopLeft />ESP32 选屏模拟器</button>
+    <button class="secondary wide" @click="open()"><MonitorSmartphone />打开独立模拟终端</button>
     <div class="readings">
       <div>
         <small>已连接</small><b>{{ ui.device.device_count }} 台</b>

@@ -45,6 +45,17 @@ def test_gateway_isolation_and_pairing(client, app):
     assert client.get("/terminal/").status_code == 200
     with TestClient(app.state.gateway.app) as terminal:
         assert terminal.get("/").status_code == 200
+        for path in (
+            "/lab.html",
+            "/lab.css",
+            "/lab.js",
+            "/wire.js",
+            "/receiver.js",
+            "/panels.js",
+            "/paper.js",
+        ):
+            assert terminal.get(path).status_code == 200
+        assert terminal.get("/esp32_qemu/run.py").status_code == 404
         assert terminal.get("/api/state").status_code == 404
         assert terminal.get("/api/display").status_code == 404
         assert terminal.get("/api/sdk/core.js").status_code == 404
@@ -187,7 +198,9 @@ def test_device_preset_is_temporary_and_follow_restores_host(client):
             second.send_json(hello)
             assert second.receive_json()["display"]["width"] == 480
         assert client.get("/api/display").json()["display"]["width"] == 480
-    assert client.get("/api/display").json()["display"] == owner
+    released = client.get("/api/display").json()
+    assert released["device_count"] == 0
+    assert released["display"] == owner
     with client.websocket_connect("/terminal/ws") as follow:
         follow.send_json(hello)
         assert follow.receive_json()["display"] == owner

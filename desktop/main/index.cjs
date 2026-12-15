@@ -92,15 +92,24 @@ function sizeWindow() {
   const y = clamp(prefs.y ?? b.y, a.y, a.y + a.height - d.height)
   main.setBounds({ ...d, x, y })
 }
-function openDevice(code) {
+function openDevice(code, lab) {
+  const path = lab ? '/terminal/lab.html' : '/terminal/'
+  const url = base + path + '#' + code
+  const area = screen.getDisplayMatching(main.getBounds()).workArea
+  const width = Math.min(area.width, lab ? 1160 : 474)
+  const height = Math.min(area.height, lab ? 850 : 820)
   if (device && !device.isDestroyed()) {
     device.focus()
-    device.loadURL(base + '/terminal/#' + code)
+    if (new URL(device.webContents.getURL(), base).pathname !== path) {
+      device.setSize(width, height)
+      device.center()
+    }
+    device.loadURL(url)
     return
   }
   device = new BrowserWindow({
-    width: 474,
-    height: 820,
+    width,
+    height,
     minWidth: 300,
     minHeight: 510,
     title: 'Acrybit · 模拟终端',
@@ -113,7 +122,7 @@ function openDevice(code) {
   device.on('closed', () => {
     device = null
   })
-  device.loadURL(base + '/terminal/#' + code)
+  device.loadURL(url)
 }
 async function openMain() {
   const alpha = composited && !prefs.framed
@@ -206,8 +215,9 @@ ipcMain.handle('acrybit:window', async (event, cmd, value) => {
         save()
       }
       break
+    case 'lab':
     case 'simulator':
-      if (/^[0-9A-F]{12}$/.test(value)) openDevice(value)
+      if (typeof value === 'string' && /^[0-9A-F]{12}$/.test(value)) openDevice(value, cmd === 'lab')
       break
     case 'close':
       main.close()

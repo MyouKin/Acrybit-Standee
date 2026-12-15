@@ -1,5 +1,17 @@
 # Acrybit 桌面验收
 
+## 0.2.0 设备模拟与选屏
+
+2026-12-15 使用独立资料目录，未启动推理。通过 138 个 Python 测试、26 个前端测试、TypeScript 类型检查和 7 项可选 Cubism 混合检查。解压源码并复用授权 SDK 和样例，未安装语音识别和合成模型，7 组 GUI 检查全部通过。历史版本的性能数字仅用于对照。
+
+| 范围 | 实测与限制 |
+| --- | --- |
+| [选屏](../frontend/tests/lab.mjs) | Electron 启动单独的沙箱窗口，遍历 12 种预览，检查触摸、限速导致的序号跳跃、JPEG/RGB565/PNG、导出、断网重连、手动断开和换码清屏。分别使用样例和授权的个人角色副本 |
+| 档位恢复 | 隔离安装时发现，客户端清理过程中被取消，可能来不及恢复主机配置。改为在首次等待前释放连接、恢复原配置，保护收发任务清理。连续 100 轮双终端断开和跟随重连通过 |
+| 链路模拟 | 本机 320 × 480 RGB565、目标 6 FPS、附加 8 Mbit/s 串行等待。一次统计窗口收到 3 帧，约 7.37 Mbit/s，观察到跳帧。这里测的是桌面回环和延后 ACK，未使用真实 Wi-Fi 芯片 |
+| [ESP32-C3](../tools/esp32_qemu/README.md) | 在乐鑫 QEMU 上执行 RISC-V 裸机程序。彩条、个人角色测试帧均通过。320 × 480 每帧 153,600 个 RGB565 像素与虚拟 RGB 显示回读一致，同时检查截断、错误标识、越界行和短行。未覆盖真实 SPI、MIPI、DMA、JPEG 解码或 S3/P4 固件 |
+| 离线对照 | Chrome 断网加载单文件，试换图和 320、390、820、1024、1160 像素宽界面。未观察到 HTTP 或 WebSocket 请求。生成 3 页 A4 纸样并逐页查看。未实际打印或核验面板尺寸、光学效果与硬件库存 |
+
 ## 0.1.1 动作回归
 
 使用同一个本机绑定角色，在 Electron 中用 Cubism Web SDK 回放动作。对比时关闭随机待机和鼠标跟随，直接采样参数。下表记录这一次采样，结果会受模型和帧率影响。Talk 为角色自带的无声动作，本轮未启动推理服务。
@@ -115,10 +127,10 @@
 ```bash
 ./scripts/test.sh --gui
 .venv/bin/python scripts/package.py
-(cd .local/exports && sha256sum -c Acrybit-0.1.1-source.tar.gz.sha256)
+(cd .local/exports && sha256sum -c Acrybit-0.2.0-source.tar.gz.sha256)
 ```
 
-GUI 套件包含 [桌面](../frontend/tests/gui.mjs)、[服务切换](../frontend/tests/catalog.mjs)、[窗口](../frontend/tests/windows.mjs)、[后台连续性](../frontend/tests/continuity.mjs)、[棋盘视频](../frontend/tests/boards.mjs) 和 [手机终端](../frontend/tests/mobile.mjs)。已装组件和空白目录会走相应分支。可选测试需先在工作室装好对应资源，替换下列路径。最后两条需要足够的本机推理资源。
+GUI 套件包含 [桌面](../frontend/tests/gui.mjs)、[服务切换](../frontend/tests/catalog.mjs)、[窗口](../frontend/tests/windows.mjs)、[后台连续性](../frontend/tests/continuity.mjs)、[棋盘视频](../frontend/tests/boards.mjs)、[手机终端](../frontend/tests/mobile.mjs) 和 [选屏模拟器](../frontend/tests/lab.mjs)。已装组件和空白目录会走相应分支。可选测试需先在工作室装好对应资源，替换下列路径。最后两条需要足够的本机推理资源。
 
 ```bash
 source scripts/env.sh

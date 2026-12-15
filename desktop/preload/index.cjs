@@ -12,6 +12,6 @@ contextBridge.exposeInMainWorld(
     minimize: () => command('minimize'),
     fullscreen: () => command('fullscreen'),
     close: () => command('close'),
-    simulator: code => command('simulator', code),
+    simulator: (code, lab = false) => command(lab ? 'lab' : 'simulator', code),
   }),
 )
