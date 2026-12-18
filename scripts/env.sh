@@ -54,7 +54,7 @@ prepare_runtime(){
     (cd frontend && node node_modules/electron/install.js)
   fi
   local entry=frontend/dist/index.html
-  if [[ ! -f $entry || .local/node.stamp -nt $entry || .local/sdk/source.json -nt $entry || -n "$(find frontend/{src,public,scripts,index.html,review.html,vite.config.ts} -type f -newer "$entry" -print -quit 2>/dev/null)" ]];then
+  if [[ ! -f $entry || .local/node.stamp -nt $entry || .local/sdk/source.json -nt $entry || tools/device_simulator/waveshare.json -nt $entry || -n "$(find frontend/{src,public,scripts,index.html,review.html,vite.config.ts} -type f -newer "$entry" -print -quit 2>/dev/null)" ]];then
     (cd frontend && npm run build)
   fi
 }

@@ -1,6 +1,29 @@
-// Optical sizes are approximations for comparison, never fabrication dimensions.
-// Sources and part numbers: docs/HARDWARE_CN.md and docs/DISPLAY_IDEAS.md.
-export const panels = [
+import kit from './waveshare.json' with { type: 'json' }
+
+// Measured dimensions from the vendor drawing, see docs/WAVESHARE_P4_35.md.
+// The camera centre and refresh target are initial conditions for testing.
+export const prototypePanel = {
+  id: 'p35',
+  label: '3.5″ 调试原型 · ' + kit.variant,
+  part: kit.part,
+  sku: kit.sku,
+  board: kit.soc + ' + ' + kit.wireless,
+  bus: kit.lcd + ' / ' + kit.bus,
+  spiMHz: kit.spi_mhz,
+  ram: kit.psram_mb,
+  pixels: [kit.display.width, kit.display.height],
+  mm: kit.active_mm,
+  body: kit.body_mm,
+  radius: kit.radius_mm,
+  fps: kit.display.fps,
+  quality: kit.display.quality,
+  shape: 'prototype',
+  tip: `机身 ${kit.body_mm.join(' × ')} mm · ${kit.flash_mb} MB Flash。后摄 ${kit.camera} 按居中预览，${kit.touch} 触摸，${kit.pmic} 管理电池。`,
+}
+
+// Other optical sizes are approximations, see docs/HARDWARE_CN.md and docs/DISPLAY_IDEAS.md.
+const boards = [
+  prototypePanel,
   {
     id: 'p43',
     label: '4.3″ 全身像',
@@ -13,11 +36,11 @@ export const panels = [
     pixels: [480, 800],
     mm: [56.2, 93.7],
     fps: 10,
-    tip: '桌面首选。宽度能留住裙摆，双麦和触摸已在板上。用基础版先接电脑。',
+    tip: '较大的 MIPI 屏，双麦和触摸已在板上。用来对比全身构图和文字大小。',
   },
   {
     id: 's35',
-    label: '3.5″ 小立牌',
+    label: '3.5″ S3 对照',
     part: 'ESP32-S3-Touch-LCD-3.5',
     sku: '30733',
     price: 149.48,
@@ -27,7 +50,7 @@ export const panels = [
     pixels: [320, 480],
     mm: [49.3, 74],
     fps: 6,
-    tip: '适合第一次打样。先跑每秒 6 帧，实际刷新上限还要看 SPI 时钟和刷屏方式。',
+    tip: '与调试原型分辨率相同，主控为 S3，按每秒 6 帧对比传输预算。',
   },
   {
     id: 'p5',
@@ -85,6 +108,8 @@ export const panels = [
     shape: 'round',
     tip: '圆屏会裁掉四角，适合近景做表情徽章。需另配 ESP32 和连接线。',
   },
+]
+const creative = [
   {
     id: 'hdmi',
     label: '7.9″ 长条屏',
@@ -172,18 +197,34 @@ export const panels = [
   },
 ]
 
+export const panelGroups = [boards, creative]
+export const panels = panelGroups.flat()
+
 export function product(p) {
   return p.id === 'glass'
     ? 'https://www.dfrobot.com.cn/goods-3443.html'
     : 'https://www.waveshare.net/shop/' + p.part + '.htm'
 }
 export function request(p, compare, format, fps) {
-  const [width, height] = compare ? [480, 800] : p.input || p.pixels
-  return { width, height, format, quality: 0.75, fps: fps || (compare ? 8 : p.fps) }
+  const [width, height] = compare ? prototypePanel.pixels : p.input || p.pixels
+  const quality = compare ? prototypePanel.quality : (p.quality ?? 0.75)
+  return { width, height, format, quality, fps: fps || (compare ? 8 : p.fps) }
 }
 export function frameBudget(p, fps) {
   const raw = p.pixels[0] * p.pixels[1] * 2
   return { doubleKiB: raw / 512, mbit: (raw * 8 * fps) / 1e6 }
+}
+// Single data line. Payload only, before address commands and inter-transfer gaps.
+export function spiTime(p) {
+  return (p.pixels[0] * p.pixels[1] * 16) / (p.spiMHz * 1000)
+}
+// Reduce the decoded preview to the panel's 5/6/5 levels, then expand for Canvas.
+export function panelColors(px) {
+  for (let i = 0; i < px.length; i += 4) {
+    px[i] = (px[i] & 248) | (px[i] >> 5)
+    px[i + 1] = (px[i + 1] & 252) | (px[i + 1] >> 6)
+    px[i + 2] = (px[i + 2] & 248) | (px[i + 2] >> 5)
+  }
 }
 // Simulate serialization after local receipt. Never exceed the protocol's 8 second ACK timeout.
 export function wireDelay(bytes, mbps) {
@@ -196,7 +237,12 @@ export function framing(p, w, h, zoom, mirror) {
     height = h * scale
   // Estimate the top of a centred 3:5 stage for the optional close-up. Keep the unmodified fit exact.
   const top = Math.max(0, (h - w / 0.6) / 2)
-  const y = zoom === 1 ? (H - height) / 2 : Math.max(H - height, Math.min(0, H * 0.08 - top * scale))
+  const y =
+    zoom === 1
+      ? (H - height) / 2
+      : p === prototypePanel
+        ? 0
+        : Math.max(H - height, Math.min(0, H * 0.08 - top * scale))
   return {
     W,
     H,
@@ -263,8 +309,9 @@ export function paint(canvas, source, p, zoom, mirror) {
   if (canvas.width !== r.W) canvas.width = r.W
   if (canvas.height !== r.H) canvas.height = r.H
   const filtered = p.shape === 'paper' || p.shape === 'glass'
-  const ctx = canvas.getContext('2d', { willReadFrequently: filtered })
+  const ctx = canvas.getContext('2d', { willReadFrequently: filtered || p === prototypePanel })
   ctx.save()
+  if (p === prototypePanel) ctx.imageSmoothingQuality = 'high'
   ctx.fillStyle = '#111323'
   ctx.fillRect(0, 0, r.W, r.H)
   if (r.round) {
@@ -279,5 +326,10 @@ export function paint(canvas, source, p, zoom, mirror) {
   ctx.drawImage(source, r.x, r.y, r.width, r.height)
   ctx.restore()
   if (filtered) poster(ctx, r.W, r.H, p.shape === 'glass')
+  if (p === prototypePanel) {
+    const image = ctx.getImageData(0, 0, r.W, r.H)
+    panelColors(image.data)
+    ctx.putImageData(image, 0, 0)
+  }
   return r
 }

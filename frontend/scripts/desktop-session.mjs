@@ -32,6 +32,8 @@ export async function desktop(run, { home, scale = 1, extra = [], hidden = false
     unlinkSync(file)
     app = await _electron.launch({
       executablePath: electron,
+      // Match ./start.sh. Playwright otherwise disables Chromium's OS sandbox.
+      chromiumSandbox: true,
       cwd: root,
       timeout: 18000,
       args: [

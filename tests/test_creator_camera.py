@@ -4,11 +4,26 @@ import json
 import struct
 import time
 
+import numpy as np
 import pytest
 from media import checkerboards
 
 from backend.perception.calibration import calibrate
+from tools.character_creator.limited_inference import preserve_sleeves
 from tools.character_creator.planning import Layer, Plan, from_detections, match_layers, save_plan
+
+
+def test_joined_sleeves_survive_lossy_left_right_split():
+    part = {"mask": np.ones((8, 10), dtype=bool)}
+    speck = {"img": np.full((1, 1, 4), 255, dtype=np.uint8)}
+    faint = {"img": np.full((8, 10, 4), 10, dtype=np.uint8)}
+    pieces = {"handwear-l": faint, "handwear-r": speck}
+    checked = preserve_sleeves(lambda tag, original: pieces)
+    assert checked("handwear", part)["handwear"] is part
+    assert checked("eyelash", part) is pieces
+    for side in pieces:
+        pieces[side] = {"img": np.full((8, 5, 4), 255, dtype=np.uint8)}
+    assert checked("handwear", part) is pieces
 
 
 def test_checkerboard_calibration():

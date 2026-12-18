@@ -17,6 +17,8 @@ import {
   Upload,
   MessageCircle,
   Scan,
+  ScanFace,
+  PersonStanding,
   Focus,
   EyeOff,
   LoaderCircle,
@@ -184,6 +186,7 @@ onBeforeUnmount(() => {
         ref="canvas"
         id="stage"
         :data-character="ui.character?.id"
+        :data-view="stats.view"
         @pointermove="pointer"
         @click="touched"
       />
@@ -240,6 +243,13 @@ onBeforeUnmount(() => {
           <button @click="files?.click()"><Plus />导入立绘或模型</button>
         </div>
         <div class="actions controls">
+          <button
+            class="glass change-view"
+            :title="stats.view === 'full' ? '切换到上半身' : '切换到全身'"
+            @click="d.stage.setView(stats.view === 'full' ? 'upper' : 'full')"
+          >
+            <ScanFace v-if="stats.view === 'full'" /><PersonStanding v-else />
+          </button>
           <button
             class="glass"
             title="对话记录"

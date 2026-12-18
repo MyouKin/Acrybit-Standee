@@ -1,5 +1,11 @@
 # Acrybit Mini · 工业设计 02
 
+**微雪调试原型**　直接打开 [prototype.html](prototype.html) 查看带电池的 ESP32-P4-WIFI6-Touch-LCD-3.5（33360）。可离线查看正面、背面和双 USB-C 底边。「实物 1:1」需要先对照直尺校准，换屏或改变浏览器缩放后重校。「原始像素」以 320 × 480 CSS 像素显示画面。本机有 `assets/panel.png` 时加载立绘，缺少时显示测试图。
+
+按[微雪尺寸图](https://docs.waveshare.net/assets/images/ESP32-P4-WIFI6-Touch-LCD-3.5-board-size-943a8a0eb5313498d35fac41fb99ae78.webp)绘制竖屏外观。显示区按居中处理，镜头与接口位置按[产品照片](https://www.waveshare.net/shop/ESP32-P4-WIFI6-Touch-LCD-3.5.htm)近似，脚垫总厚待实测。页面展示静态画面，未测量屏幕实物色彩、帧率及镜头光心。下文的 Mini 为独立的 4.39″ 定制设计。
+
+在项目根目录运行 `source scripts/env.sh && node model/src/check_prototype.mjs`，可用本机 Chrome 离线验证预览尺寸与模拟器配置、翻面、校准记录、手机布局和无图降级。检查依赖前端已有的 Playwright，不需要 Blender 或 GPU。
+
 打开 [index.html](index.html) 查看七个预渲染视角、厚度预算和三维外观。点「查看 3D」后可旋转、缩放、切换正背面或隐藏底座。「底部」会自动移走底座。网页和模型均可离线打开，查看厂商链接需要联网。
 
 [exploded.html](exploded.html) 可切换正背方向，选择九组部件对照厂商照片、图纸和建模假设。正向爆炸视图翻转了镜头和背盖，便于展示。背向视图按装配方向展开。

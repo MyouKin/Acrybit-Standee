@@ -26,6 +26,7 @@ Live2D、Cubism 及相关标识属于 Live2D Inc.，Acrybit 是独立项目。Co
 | FastAPI、Pydantic | 0.168.0、2.14.4，MIT | 本机 API、数据边界 |
 | Uvicorn、WebSockets、HTTPX | 0.56.0、17.4、0.29.0，BSD-3-Clause | 会话、设备和推理流 |
 | python-multipart、opencv-python-headless | 0.0.34、4.14.0.94，Apache-2.0 | 本机导入、棋盘格标定 |
+| [pySerial](https://github.com/pyserial/pyserial) | 3.5 BSD | 已配对 P4 的本地串口通信 |
 | NumPy、Pillow | 2.4.6 BSD-3-Clause 及 0BSD、MIT、Zlib、CC0，12.3.0 MIT-CMU | 采样、图像解码与验证 |
 | pytest、pytest-asyncio、httpx2、ruff、imageio-ffmpeg | 9.2.0 MIT、1.5.0 Apache-2.0、2.18.1 BSD-3-Clause、0.17.7 MIT、0.8.2 BSD-2-Clause | 测试、格式、合成测试视频。FFmpeg 二进制以实际构建许可为准 |
 
@@ -50,7 +51,9 @@ Live2D、Cubism 及相关标识属于 Live2D Inc.，Acrybit 是独立项目。Co
 | [PSD2Live v3.13.2](https://github.com/tsunehimatoi/psd2live/tree/778cd0fe8a74cc7221cecfd83a46a4f5a469f680) | GPL-3.0。使用未修改的 Linux x64 发布程序，命令行以 PSD 与工程目录交换数据，不内嵌其代码。包含的运行库另见发行包。 |
 | [EL2D Lite 89ff8fcc8e41](https://github.com/zidongmo/el2d-lite/tree/89ff8fcc8e41d242d399bd9b79169395f3cbe0d8) | © 2026 EL2D Lite contributors，Apache-2.0。上游含 meshoptimizer 子集，© 2016–2026 Arseny Kapoulkine，MIT。使用生成器和编译的主机运行时，自写姿态适配。分发含其代码的固件需保留相关许可和 NOTICE。 |
 
-[ESP32-C3 验证工具](tools/esp32_qemu/README.md) 调用乐鑫 QEMU、RISC-V GCC、Binutils 和 libslirp0。版本、来源与校验见 [准备脚本](tools/esp32_qemu/run.py)。这些独立工具的可执行文件和库仅在用户运行测试时下载到本机，保留上游许可，不随本项目源码包分发。
+[实机固件](firmware/waveshare_p4)使用 [ESP-IDF 5.5.5](https://github.com/espressif/esp-idf/tree/v5.5.5)、乐鑫 esp_lcd_st7796、esp_video、esp_cam_sensor、esp_ipa 等组件，版本和传递依赖见 [组件锁](firmware/waveshare_p4/dependencies.lock)。引脚与初始化顺序参考[微雪 BSP](https://github.com/waveshareteam/Waveshare-ESP32-components/tree/main/bsp/esp32_p4_wifi6_touch_lcd_3_5)和[摄像头示例](https://github.com/waveshareteam/ESP32-P4-WIFI6-Touch-LCD-3.5/tree/main/examples/esp-idf/09_video_lcd_display)。源码包不附带上述 SDK、组件、二进制库或个人角色。
+
+[ESP32 验证工具](tools/esp32_qemu/README.md) 使用 RISC-V GCC 和 Binutils。P4 默认使用乐鑫 [esp-emu 1.2.0](https://github.com/espressif/esp-emulator/releases/tag/v1.2.0)，C3 对照使用乐鑫 QEMU 和 libslirp0。版本、来源与校验见 [准备脚本](tools/esp32_qemu/run.py)。这些独立工具的可执行文件和库仅在用户运行测试时下载到本机，保留上游许可，不随本项目源码包分发。
 
 制作工具的其他依赖由 [独立锁文件](tools/character_creator/uv.lock) 指定，包括 psd-tools 1.14.2、PyTorch 2.11.0+cu130、torchvision 0.26.0+cu130、bitsandbytes 0.49.2、diffusers 0.37.0 和 transformers 5.0.0。它们及 NVIDIA 运行组件保留上游许可。制作权重的完整提交及逐文件校验见 [models.json](tools/character_creator/models.json)。
 

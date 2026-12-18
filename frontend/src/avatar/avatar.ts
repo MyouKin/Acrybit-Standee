@@ -6,6 +6,8 @@ import { Live2D } from './cubism'
 export interface Avatar {
   canvas: HTMLCanvasElement
   capabilities: Capabilities
+  // Extra blank space when a wide asset is fitted to the portrait render target.
+  readonly padding?: { top: number; bottom: number }
   readonly activeExpression?: string
   meshSnapshot?(id: string, values: Record<string, number>): unknown
   load(character: Character, profile: Profile): Promise<void>

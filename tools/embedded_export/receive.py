@@ -16,7 +16,7 @@ from websockets.asyncio.client import connect
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from backend.protocol.pose import PoseEvent
-from tools.embedded_export.manifest import PROFILES
+from tools.embedded_export.manifest import DEFAULT_PROFILE, PROFILES
 from tools.embedded_export.mesh import pixels
 
 
@@ -41,7 +41,9 @@ def controls(event):
     return (" ".join(f"{v:.6g}" for v in values) + "\n").encode("ascii")
 
 
-async def receive(url: str, binary: Path, code: str, frames=120, profile="s3", last: Path | None = None):
+async def receive(
+    url: str, binary: Path, code: str, frames=120, profile=DEFAULT_PROFILE, last: Path | None = None
+):
     cfg = PROFILES[profile]
     length = cfg.height * cfg.width * 2
     async with connect(url, max_size=16384, max_queue=2, proxy=None) as socket:
@@ -113,7 +115,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="接收 Acrybit 姿态，由本机编译的 EL2D Lite 预览进程绘制。")
     parser.add_argument("url", help="例如 ws://127.0.0.1:端口/terminal/ws")
     parser.add_argument("binary", type=Path, help="只使用自己刚编译好的 host/preview")
-    parser.add_argument("--profile", choices=PROFILES, default="s3")
+    parser.add_argument("--profile", choices=PROFILES, default=DEFAULT_PROFILE)
     parser.add_argument("--frames", type=int, default=120)
     parser.add_argument("--last", type=Path, help="可选，将收到的末帧画为 PNG")
     args = parser.parse_args()

@@ -16,7 +16,7 @@ def export(
     src: Path,
     dest: Path,
     *,
-    profile="s3",
+    profile=manifest.DEFAULT_PROFILE,
     fps=None,
     mode="manifest",
     converted=None,
@@ -65,7 +65,7 @@ if __name__ == "__main__":
     cli.add_argument("src", type=Path, help="自有角色包目录，或工作室导出的 capabilities.json（清单模式）")
     cli.add_argument("dest", type=Path, help="新输出目录")
     cli.add_argument("--mode", choices=["manifest", "planes", "el2d", "p4"], default="manifest")
-    cli.add_argument("--profile", choices=manifest.PROFILES, default="s3")
+    cli.add_argument("--profile", choices=manifest.PROFILES, default=manifest.DEFAULT_PROFILE)
     cli.add_argument("--fps", type=int, help="覆盖目标帧率")
     cli.add_argument("--texture", type=int, default=768, help="EL2D 纹理长边上限")
     cli.add_argument("--triangles", type=int, default=0, help="EL2D 可选减面预算，默认保留原网格")

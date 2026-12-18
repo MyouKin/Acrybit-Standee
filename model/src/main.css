@@ -18,6 +18,11 @@ nav{margin-left:auto;gap:14px}
 .primary:hover{background:#5343a5;color:white}
 .action{border:1px solid var(--fine)}
 main{width:92.7%;max-width:1536px;margin:27px auto}
+.prototype{display:flex;justify-content:flex-start;gap:16px;padding:11px 20px;margin-bottom:16px;border:1px solid #ddd8f5;border-radius:14px;background:#eeebfc;color:#564497}
+.prototype span{font-size:13px;color:#686284}
+.prototype b{display:inline-flex;align-items:center;gap:6px;margin-left:auto;font-weight:500}
+.prototype:hover{background:#e6e0fc}
+@media(max-width:650px){.prototype{font-size:13px;padding:10px 13px;margin-bottom:11px;gap:4px}.prototype span{display:none}}
 .layout{display:grid;grid-template-columns:minmax(0,1.85fr) minmax(372px,1fr);gap:22px}
 .showcase,.brief,.fit,.foot{border-radius:22px;border:1px solid var(--fine);background:white;overflow:hidden;box-shadow:0 4px 18px #2f285006}
 .showcase{display:flex;flex-direction:column}

@@ -6,6 +6,7 @@ import { standard } from '../motion/pose'
 
 export class Picture implements Avatar {
   canvas = document.createElement('canvas')
+  padding = { top: 0, bottom: 0 }
   capabilities: Capabilities = {
     parameters: [],
     parts: [],
@@ -23,6 +24,7 @@ export class Picture implements Avatar {
       this.image = new Image()
       this.image.src = assets(character.id, character.model)
       await this.image.decode()
+      this.padding.top = Math.max(0, 0.97 - (2 * this.image.height) / (3 * this.image.width))
     }
     const caps = this.capabilities
     caps.parameters = Object.entries(standard)
@@ -66,7 +68,7 @@ export class Picture implements Avatar {
     c.restore()
   }
   hit(_x: number, y: number) {
-    return y < 0.46 ? 'Head' : 'Body'
+    return y < this.padding.top + (1 - this.padding.top) * 0.46 ? 'Head' : 'Body'
   }
   dispose() {
     this.image = undefined

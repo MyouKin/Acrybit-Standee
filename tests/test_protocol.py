@@ -52,6 +52,7 @@ def test_gateway_isolation_and_pairing(client, app):
             "/wire.js",
             "/receiver.js",
             "/panels.js",
+            "/waveshare.json",
             "/paper.js",
         ):
             assert terminal.get(path).status_code == 200
@@ -101,6 +102,34 @@ def test_end_to_end_ack_latest_and_touch(client):
             assert host.receive_json() == event
             assert client.get("/api/display").json()["device_count"] == 1
         assert host.receive_json()["frames"] == 0
+
+
+def test_session_framing_follows_host_and_paired_displays(client):
+    initial = client.get("/api/display").json()
+    hello = {"type": "hello", "version": 1, "code": initial["code"]}
+    upper = {"type": "framing", "view": "upper"}
+    full = {"type": "framing", "view": "full"}
+    with client.websocket_connect("/api/host", headers={"cookie": "acrybit_session=test-session"}) as host:
+        assert host.receive_json()["view"] == "full"
+        with client.websocket_connect("/terminal/ws") as first:
+            first.send_json(hello)
+            assert first.receive_json()["view"] == "full"
+            assert host.receive_json()["frames"] == 1
+            first.send_json(upper)
+            assert host.receive_json()["view"] == "upper"
+            assert first.receive_json() == upper
+            with client.websocket_connect("/terminal/ws") as second:
+                second.send_json(hello)
+                assert second.receive_json()["view"] == "upper"
+                assert host.receive_json()["frames"] == 2
+                host.send_json(full)
+                assert host.receive_json()["view"] == "full"
+                assert first.receive_json() == second.receive_json() == full
+                second.send_json({"type": "framing", "view": "invalid"})
+                with pytest.raises(WebSocketDisconnect):
+                    second.receive_json()
+                assert host.receive_json()["view"] == "full"
+    assert client.get("/api/display").json()["display"] == initial["display"]
 
 
 def pose():

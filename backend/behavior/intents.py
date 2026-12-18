@@ -112,7 +112,29 @@ for name, zh, axis, sign in [
     )
 
 
+def requests_nod(text: str) -> bool:
+    """Only constrain the pitch axis for an explicit, affirmative nod."""
+    for clause in re.split(r"[，。！？、,;；.!?\n]", text):
+        if re.search(
+            r"(?<!特)别|勿|不要|不用|无需|不能|不想|不许|避免|禁止|停止|拒绝|不点|不是|"
+            r"\b(?:not|no|never|without|avoid|don['’]t)\b|ない|ません|なよ",
+            clause,
+            re.IGNORECASE,
+        ):
+            continue
+        if re.search(
+            r"点了?(?:点|[一两二三几\d]?[下次])?头(?!晕|痛|疼|绪|发|部)|"
+            r"(?<![a-z])nod(?:s|ded|ding)?(?![a-z])|うなず|頷",
+            clause,
+            re.IGNORECASE,
+        ):
+            return True
+    return False
+
+
 def intent(text: str) -> str:
+    if requests_nod(text):
+        return "nod"
     for pattern, name in [
         ("不耐烦|着急|等不及|impatient", "impatient"),
         ("害羞|脸红|不好意思|照れ|shy", "shy"),
@@ -120,7 +142,6 @@ def intent(text: str) -> str:
         ("笑眼|眯眼|笑弯|眯起", "happy_eyes"),
         ("眨|blink", "blink"),
         ("摇头|不对|shake", "shake"),
-        ("点头|nod|うなず", "nod"),
         ("歪头|侧头|tilt", "head_tilt"),
         ("叹气|难过|伤心|烦恼|好累|sigh", "sigh"),
         ("惊|哇|居然|surpris", "surprise"),

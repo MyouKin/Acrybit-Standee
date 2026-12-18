@@ -1,3 +1,5 @@
+import kit from '../../../tools/device_simulator/waveshare.json'
+
 export type Point = [number, number]
 export type Viewer = { x: number; y: number; distance: number }
 export type Intrinsics = {
@@ -10,15 +12,21 @@ export type Intrinsics = {
   distortion: number[]
   rms?: number
 }
+// Nominal mounting only. Replace the assumed optical centre and depth after measuring the unit.
+export function prototypeGeometry() {
+  return {
+    screenW: kit.active_mm[0],
+    screenH: kit.active_mm[1],
+    offsetX: 0,
+    offsetY: 0,
+    offsetZ: kit.case_depth_mm,
+  }
+}
 export function calibration() {
   return {
     level: 1,
-    screenW: 78,
-    screenH: 130,
+    ...prototypeGeometry(),
     depth: 550,
-    offsetX: 0,
-    offsetY: 0,
-    offsetZ: 6,
     distance: 480,
     viewerX: 0,
     viewerY: 0,

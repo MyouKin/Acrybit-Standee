@@ -14,6 +14,7 @@ import type {
 import { Microphone } from '../audio/speech'
 import { visuals, restoreVisuals } from '../compositor/scene'
 import { Stage, emptyCaps, metrics } from './stage'
+import kit from '../../../tools/device_simulator/waveshare.json'
 
 export type Panel =
   'characters' | 'dialogue' | 'voice' | 'workshop' | 'scene' | 'sensors' | 'screen' | 'inspect' | 'components'
@@ -35,8 +36,8 @@ export function createDesk() {
     details: null as Details | null,
     character: null as Character | null,
     window: {
-      width: 480,
-      height: 800,
+      width: kit.display.width,
+      height: kit.display.height,
       framed: false,
       composited: false,
       pin: false,
@@ -432,6 +433,13 @@ export function createDesk() {
       stage = new Stage(canvas, v, stats, notify, stop, () => {
         void display()
       })
+      watch(
+        () => ui.clean,
+        clean => {
+          stage.clean = clean
+        },
+        { immediate: true },
+      )
       await stage.scene.background(v.mode)
       watch(
         v,
@@ -455,6 +463,10 @@ export function createDesk() {
       }
       if (data.errors.length) notify('这些角色包需要修复 · ' + data.errors.join('、'))
       await display()
+      if (win?.openP4 && window.stand && ui.device) {
+        await studio(true, 'workshop')
+        window.stand.simulator(ui.device.code, true)
+      }
       poll = window.setInterval(() => {
         if (ui.window.studio && ui.tab === 'screen') void display()
         const mins = detail.value?.profile.behavior.proactive_minutes

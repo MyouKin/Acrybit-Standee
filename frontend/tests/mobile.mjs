@@ -92,8 +92,14 @@ for detector in [cv2.QRCodeDetector(),cv2.QRCodeDetectorAruco()]:
     deviceScaleFactor: 1,
     mobile: true,
   })
-  await dev.locator('#preset').selectOption('p4')
+  await dev.locator('#preset').selectOption('p43')
   await dev.waitForFunction(() => document.querySelector('canvas').width === 480)
+  await dev.locator('#preset').selectOption('p4')
+  await dev.waitForFunction(
+    () => document.querySelector('canvas').width === 320 && document.querySelector('canvas').height === 480,
+  )
+  await dev.locator('#preset').selectOption('s3')
+  await dev.waitForFunction(() => document.querySelector('canvas').width === 240)
   await dev.locator('#preset').selectOption('auto')
   await dev.waitForFunction(w => document.querySelector('canvas').width === w, initial.display.width)
   await dev.locator('#expand').click()

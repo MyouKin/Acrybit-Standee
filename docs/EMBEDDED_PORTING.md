@@ -1,19 +1,19 @@
 # 从桌面原型到手机与 ESP32
 
-当前提供 Ubuntu 桌面应用、独立浏览器终端、选屏模拟器、主机 C 工具和 ESP32-C3 虚拟机单帧测试。设备协议已贯通。ESP-IDF 固件、具体开发板引脚、LCD、双摄、音频外设和原生手机应用均尚未在实物上完成。
+首台调试原型为[微雪 P4 3.5″ 带电池版](WAVESHARE_P4_35.md)。已在实机上运行 [ESP-IDF 固件](../firmware/waveshare_p4)，通过 USB 接收桌面前景，使用板载后摄和触摸控件在本地合成。下面的网络与模拟测试单独进行。原生手机应用仍待实现。
 
-## 在买板之前测试
+## 模拟原型机
 
 **打开工作室的「设备 → ESP32 选屏模拟器」。** 左上选单屏或等比例，右侧选板卡或创意屏。可用任意现有角色，无需开启局域网。浏览器以独立终端的身份连接 [v1 显示协议](PROTOCOL.md)。先关闭其他终端以免共用同一码流，测试结束点断开或关闭模拟窗口。
 
 | 想确认的问题 | 操作 | 如何判断 |
 | --- | --- | --- |
-| 全身能否看清 | 用同一张立绘对比 4.3″、3.5″、条形屏和圆屏 | 组内可视区按同一比例缩放。单屏放大便于检查细节。近景、横向镜像只影响预览和导出 |
-| 是否会跳帧 | 试 S3 3.5″、6 FPS，依次选 JPEG 和 RGB565，模拟 8 Mbit/s | 观察显示延迟和跳过帧数。完整 RGB565 每帧连头 307,228 字节，光传输就约 307 ms，无法维持每秒 6 帧 |
+| 人物能否看清 | 微雪 3.5″ 单屏切换全身与上半身，再用等比例模式对比各屏 | 在线切换视角会让宿主重新排版，工坊和帧终端同步。其他档位的局部放大、镜像及离线静图切换仅影响预览和导出 |
+| 是否会跳帧 | 试 P4 3.5″、12 FPS，依次选 JPEG 和 RGB565，模拟 8 Mbit/s | 观察显示延迟和跳过帧数。完整 RGB565 每帧连头 307,228 字节，光传输就约 307 ms，无法维持每秒 12 帧 |
 | 能否交互和恢复 | 在单屏里点按人物，模拟断网 3 秒，再断开、重连、换码 | 客户端反算镜像和裁剪，圆屏排除角落。换码会清屏，必须重新配对。触摸是模拟输入，并非所有推荐屏都带触控 |
-| C 解析器能否在 RISC-V 上执行 | 导出测试帧，交给 [ESP32-C3 QEMU 测试](../tools/esp32_qemu/README.md) | 对比虚拟屏幕回读和输入的 RGB565。测试固件不含 S3/P4 外设驱动，不可烧录 |
+| C 解析器能否在 RISC-V 上执行 | 导出测试帧，交给 [ESP32-P4 单帧仿真](../tools/esp32_qemu/README.md) | 在乐鑫 esp-emu 执行程序，从 UART0 回放 ST7796 写窗口和 RGB565 数据。测试镜像只供模拟器使用 |
 
-[屏幕档位](../tools/device_simulator/panels.js) 中的目标 FPS 仅供起步。可视区、参考单价、外设和采购入口见 [国内板卡与 BOM](HARDWARE_CN.md) 和 [特色屏幕](DISPLAY_IDEAS.md)。双缓冲按标称像素数 × 4 字节估算，负载按标称像素数 × 16 × 帧率估算，均未计解码或驱动开销。收到的实际码流另列。等比例对比共用 480 × 800 输入。5.5″ AMOLED 用 540 × 960 输入，透明 OLED 和点阵在本地缩小到面板像素。电子纸保留静帧，切换构图可重取。单色、六色和灯点仅作图案示意，透明度、反射、残影、亮度、能耗和实际刷新需看实物。
+[屏幕档位](../tools/device_simulator/panels.js) 中的目标 FPS 仅供起步。可视区、参考单价、外设和采购入口见 [国内板卡与 BOM](HARDWARE_CN.md) 和 [特色屏幕](DISPLAY_IDEAS.md)。双缓冲按标称像素数 × 4 字节估算，负载按标称像素数 × 16 × 帧率估算，均未计解码或驱动开销。收到的实际码流另列。等比例对比共用 320 × 480、默认 8 FPS 的输入。单屏 P4 3.5″ 以 12 FPS 为目标，预览量化到 RGB565。SPI 时间按 80 MHz 单线连续发送整幅像素计算，不含命令和等待。5.5″ AMOLED 用 540 × 960 输入，透明 OLED 和点阵在本地缩小到面板像素。电子纸保留静帧，切换构图可重取。单色、六色和灯点仅作图案示意，透明度、反射、残影、亮度、能耗和实际刷新需看实物。
 
 ### 制作本机选屏页和纸样
 
@@ -24,7 +24,7 @@ source scripts/env.sh
 node frontend/scripts/pack-lab.mjs "/path/to/portrait.png"
 ```
 
-用浏览器打开 `.local/exports/Acrybit-screen-lab.html`，点「打印尺寸纸样」。使用 A4 纵向、100% 原尺寸，关掉页眉、页脚和自动缩放。校验线应为 50 mm。可把纸样放上支架并退到日常观看距离。纸样固定打印全部 12 种屏幕，圆屏取近景，其余按完整构图，不能当机械开孔图。换图只在当前页面生效。制作新的持久副本请重新运行命令，先另存旧版。离线页面不连接主机，点击商品链接才打开对应商城。
+用浏览器打开 `.local/exports/Acrybit-screen-lab.html`，点「打印尺寸纸样」。使用 A4 纵向、100% 原尺寸，关掉页眉、页脚和自动缩放。校验线应为 50 mm。可把纸样放上支架并退到日常观看距离。纸样共四页，首页包含微雪 33360 正背轮廓和标定中心，后三页为其余 12 种屏幕，圆屏取近景，其余按完整构图，不能当机械开孔图。换图只在当前页面生效。制作新的持久副本请重新运行命令，先另存旧版。离线页面不连接主机，点击商品链接才打开对应商城。
 
 ## 先选接入成本
 
@@ -48,8 +48,8 @@ node frontend/scripts/pack-lab.mjs "/path/to/portrait.png"
 #include "acrybit_wire.h"
 
 /* data 必须是一条已经重组完整的消息。该示例只解析，不申请内存。 */
-acrybit_result inspect_s3(const uint8_t *data, size_t size, acrybit_frame *view) {
-    return acrybit_parse_frame(data, size, 240, 320, 240u * 320u * 2u, view);
+acrybit_result inspect_p4(const uint8_t *data, size_t size, acrybit_frame *view) {
+    return acrybit_parse_frame(data, size, 320, 480, 320u * 480u * 2u, view);
 }
 ```
 
@@ -57,14 +57,17 @@ acrybit_result inspect_s3(const uint8_t *data, size_t size, acrybit_frame *view)
 
 | 模拟档位 | 单帧 RGB565 | 双缓冲 | 原始负载带宽 |
 | --- | ---: | ---: | ---: |
+| 微雪 3.5″ P4，320 × 480，12 FPS | 307,200 B | 614,400 B | 29.4912 Mbit/s |
 | S3，240 × 320，10 FPS | 153,600 B | 307,200 B | 12.288 Mbit/s |
-| P4，480 × 800，24 FPS | 768,000 B | 1,536,000 B | 147.456 Mbit/s |
+| 4.3″ P4 压力档，480 × 800，24 FPS | 768,000 B | 1,536,000 B | 147.456 Mbit/s |
 
 表中尚未计入协议、压缩缓冲、LCD 行缓冲、Wi-Fi 栈、LVGL、摄像头和模型。先测 JPEG，尤其是 P4 档。PNG 用来排查像素准确性和画质。实机要分别量接收、解码、刷屏、抖动与峰值内存，在板上确认网络接口和 PSRAM 配置。PC 回环测量见 [测试报告](TEST_REPORT.md)。
 
-ESP-IDF 可从 [esp_lcd](https://github.com/espressif/esp-idf/tree/2ef4b3a9efb42740056f535aa2ff3312f8434c38/components/esp_lcd) 和目标芯片支持的 JPEG 路径开始。摄像头可考察 [esp_video](https://github.com/espressif/esp-video-components/tree/76da506371ee468cc1c5ddac674f2ecb4098f158/esp_video) 与 [esp-iot-solution](https://github.com/espressif/esp-iot-solution/tree/11ba5269a35a5a37f1fdb9982352b26091bf7f94) 的 UVC 及显示组件。LVGL 界面在独立显示任务操作，核对 [lv_display](https://github.com/lvgl/lvgl/blob/a2a83fe81cc2608b08dd5c72c6ba7b42573edd43/include/lvgl/display/lv_display.h) 的缓冲所有权和 flush 完成语义。请先确定具体 SoC、开发板与 IDF 版本，再选硬件解码和 DMA 路径。
+ESP-IDF 可从 [esp_lcd](https://github.com/espressif/esp-idf/tree/2ef4b3a9efb42740056f535aa2ff3312f8434c38/components/esp_lcd) 和目标芯片支持的 JPEG 路径开始。摄像头可考察 [esp_video](https://github.com/espressif/esp-video-components/tree/76da506371ee468cc1c5ddac674f2ecb4098f158/esp_video) 与 [esp-iot-solution](https://github.com/espressif/esp-iot-solution/tree/11ba5269a35a5a37f1fdb9982352b26091bf7f94) 的 UVC 及显示组件。LVGL 界面在独立显示任务操作，核对 [lv_display](https://github.com/lvgl/lvgl/blob/a2a83fe81cc2608b08dd5c72c6ba7b42573edd43/include/lvgl/display/lv_display.h) 的缓冲所有权和 flush 完成语义。固件先沿用微雪 3.5″ 专用 BSP 的 ST7796 SPI 和 FT6336 驱动，按实板修订号选择 IDF 配置。
 
 ## 用自己的模型导出
+
+`export.py` 和 `receive.py` 默认档位均为 `p4`，使用[原型参数](../tools/device_simulator/waveshare.json)。新清单附带 `board`、`sku`。旧的 P4 480 × 800 测试档用 `--profile p43`，S3 用 `--profile s3`。读取旧清单时以 `display` 内的实际尺寸为准。`--mode p4` 单指下文的外部资产格式。
 
 运行命令前在工程根目录执行 `source scripts/env.sh`。以下 `PACK` 代表已解压、带 `character.json` 的自有模型工程。`planes` 还需要制作时的 `review/parameters.json` 和姿态 PNG。每次导出指定一个尚不存在的目录。不要向设备复制官方样例、SDK、用户数据库、个人立绘源文件或未获许可的资产。
 
@@ -73,8 +76,8 @@ source scripts/env.sh
 PACK=.local/creator/jobs/example/package
 OUT=.local/exports
 python3 --version
-.venv/bin/python tools/embedded_export/export.py "$PACK" "$OUT/descriptor" --profile s3
-.venv/bin/python tools/embedded_export/export.py "$PACK" "$OUT/planes" --mode planes --profile s3 --fps 10
+.venv/bin/python tools/embedded_export/export.py "$PACK" "$OUT/descriptor" --profile p4
+.venv/bin/python tools/embedded_export/export.py "$PACK" "$OUT/planes" --mode planes --profile p4 --fps 12
 ```
 
 仅需设备能力清单时，也可将工作室「调试」导出的 `*.capabilities.json` 作为第一个参数。`acrybit.json` 记录协议、模型 ID、显示配置、轴映射、范围、中立值、姿态频率、可用标签和文件的 SHA-256。`source_motions` 与 `source_expressions` 仅表示原模型有哪些资源，发送 hello 时声明实际可执行的标签。姿态平面把透明图居中，输出非预乘的高字节在前 RGB565 与逐像素 8 位透明度，忽略极限测试帧和未实现姿态。
@@ -87,7 +90,7 @@ python3 --version
 ./scripts/setup.sh --embedded
 source scripts/env.sh
 .venv/bin/python tools/embedded_export/export.py "$PACK" "$OUT/el2d" \
-  --mode el2d --profile s3 --texture 768 --host-check
+  --mode el2d --profile p4 --texture 768 --host-check
 ```
 
 - 通过已安装的 Web SDK 采样可绘制网格。桌面适配器只导出公开的顶点、索引、UV、遮罩、顺序和透明度，未自行实现 MOC3 解码。临时快照经检查后输入 [EL2D Lite 生成工具](https://github.com/zidongmo/el2d-lite/blob/89ff8fcc8e41d242d399bd9b79169395f3cbe0d8/tools/generate_el2d_mesh_asset.py)。
@@ -102,7 +105,7 @@ source scripts/env.sh
 ```bash
 .venv/bin/python tools/embedded_export/receive.py \
   ws://127.0.0.1:PORT/terminal/ws "$OUT/el2d/host/preview" \
-  --profile s3 --frames 120 --last "$OUT/last.png"
+  --profile p4 --frames 120 --last "$OUT/last.png"
 ```
 
 Python 仅负责握手、JSON 校验和本地测试进程的输入输出。实际图像由 C 运行时绘制。硬件只需实现匹配的网络解析、显示和缓冲调度。当前配置在 PC 已完成自有角色验证，本机不同姿态的像素变化不代表真机速度或画质。

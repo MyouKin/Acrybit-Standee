@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { desktop, output } from '../scripts/desktop-session.mjs'
 
@@ -57,6 +57,15 @@ await desktop(
         return [pref.sandbox, pref.contextIsolation, pref.nodeIntegration]
       })
       assert.deepEqual(permissions, [true, true, false])
+      assert.equal(await app.evaluate(({ app }) => app.commandLine.hasSwitch('no-sandbox')), false)
+      if (process.platform === 'linux') {
+        const pid = await app.evaluate(({ BrowserWindow }) =>
+          BrowserWindow.getAllWindows()[0].webContents.getOSProcessId(),
+        )
+        const status = readFileSync(`/proc/${pid}/status`, 'utf8')
+        assert.match(status, /^NoNewPrivs:\s+1$/m)
+        assert.match(status, /^Seccomp:\s+2$/m)
+      }
       await screenshot('stand')
       await title('窗口置顶')
       await p.waitForFunction(() => window.stand.info().then(s => s.pin))

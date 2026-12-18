@@ -20,6 +20,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path.insert(0, str(ROOT))
 from backend.config import HOME, ID
+from backend.electron import runtime_dir
 from backend.persona.packs import validate_model
 from tools.character_creator.pipeline import WORK, bind, guarded, package, separate
 from tools.character_creator.planning import GOAL, fingerprint, match_layers, save_plan
@@ -199,6 +200,9 @@ def run(opts, job: Path):
                 str(output / "review"),
             ],
             cwd=ROOT,
+            # Studio deliberately starts the creator with a minimal environment.
+            # Give SDK review the same sandboxed runtime as a desktop launch.
+            env={**os.environ, "ELECTRON_OVERRIDE_DIST_PATH": str(runtime_dir())},
             check=True,
             timeout=105,
         )

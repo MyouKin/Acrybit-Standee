@@ -2,7 +2,9 @@
 import assert from 'node:assert/strict'
 import { desktop } from '../scripts/desktop-session.mjs'
 
+let scale = 1
 await desktop(async ({ app, p, errors, shot }) => {
+  scale = await app.evaluate(({ screen }) => Math.max(1, screen.getPrimaryDisplay().size.width / 1536))
   const tab = async (page, name) => page.locator('nav').getByRole('button', { name, exact: true }).click()
   const button = (page, name) => page.getByRole('button', { name, exact: true })
   const waitForWindow = async (page, check) =>
@@ -65,3 +67,30 @@ await desktop(async ({ app, p, errors, shot }) => {
   assert.deepEqual(errors, [])
   console.log('WINDOW PASS')
 })
+
+// Exercise the paired launch at laptop width, including scaled 4K desktops.
+process.env.ACRYBIT_OPEN_P4 = '1'
+await desktop(
+  async ({ app, p, errors }) => {
+    const dev = app.windows().find(w => w !== p) || (await app.waitForEvent('window', { timeout: 10000 }))
+    await p.getByText('动作工坊', { exact: true }).waitFor()
+    await dev.locator('#status.ok').waitFor()
+    await dev.waitForFunction(() => !document.querySelector('#save').disabled)
+    const { area, bounds } = await app.evaluate(({ screen, BrowserWindow }) => ({
+      area: screen.getPrimaryDisplay().workArea,
+      bounds: BrowserWindow.getAllWindows()
+        .map(w => w.getBounds())
+        .sort((a, b) => a.x - b.x),
+    }))
+    if (area.width >= 1280 && (await p.evaluate(() => window.stand.info())).wayland === false) {
+      const [left, right] = bounds
+      assert.ok(left.x + left.width <= right.x)
+      assert.ok(right.x + right.width <= area.x + area.width + 3)
+    }
+    assert.ok(await dev.locator('#framing').isVisible())
+    assert.deepEqual(errors, [])
+    await dev.close()
+    console.log('P4 STARTUP PASS', bounds)
+  },
+  { scale },
+)

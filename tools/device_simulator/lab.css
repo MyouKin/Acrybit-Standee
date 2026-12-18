@@ -221,6 +221,28 @@ canvas {
   border-radius: 9px;
   touch-action: none;
 }
+.stand.prototype {
+  border: none;
+  border-radius: var(--corner);
+  padding: var(--end) var(--side);
+  background: linear-gradient(125deg, #393a44, #191a20 36%, #101015 84%, #282730);
+  box-shadow:
+    inset 0 0 0 1px #63636c,
+    inset 0 0 0 3px #171722,
+    0 12px 18px -7px #27244366;
+}
+.stand.prototype .frame,
+.stand.prototype canvas {
+  padding: 0;
+  border-radius: 0;
+}
+.stand.prototype .measure {
+  top: var(--end);
+  bottom: var(--end);
+}
+.stand.prototype .foot {
+  display: none;
+}
 .foot {
   position: absolute;
   height: 19px;
@@ -338,7 +360,7 @@ input {
 #pair {
   flex-direction: column;
   z-index: 1;
-  gap: 14px;
+  gap: 11px;
   background: #eeeef9;
   inset: 18px;
   border-radius: 16px;
@@ -404,6 +426,16 @@ aside {
   background: #f1efff;
   color: #5846b4;
 }
+#catalog .prototype {
+  grid-column: 1 / -1;
+}
+#catalog .prototype i:before {
+  border: 3px solid #3f3c55;
+  border-radius: 4px;
+}
+#catalog .prototype b:before {
+  content: '微雪 ';
+}
 #catalog b {
   font-size: 13px;
   font-weight: 600;
@@ -444,7 +476,7 @@ aside {
 }
 #spec {
   font-size: 12px;
-  min-height: 112px;
+  min-height: 98px;
   padding: 0 1px;
 }
 .line {
@@ -565,7 +597,7 @@ button.primary:hover:not(:disabled),
     gap: 6px;
   }
   #view {
-    min-height: 540px;
+    min-height: clamp(540px, calc(100dvh - 88px), 950px);
   }
   .beneath {
     padding: 8px 10px;
@@ -579,6 +611,31 @@ button.primary:hover:not(:disabled),
   }
   #status {
     font-size: 11px;
+  }
+}
+@media (max-width: 540px) {
+  header {
+    gap: 8px;
+    min-height: 60px;
+  }
+  .brand span {
+    display: none;
+  }
+  h1 {
+    padding-left: 8px;
+  }
+  header button,
+  header .file {
+    padding: 7px 9px;
+    font-size: 12px;
+  }
+  #view {
+    min-height: clamp(540px, calc(100dvh - 72px), 950px);
+  }
+}
+@media (max-width: 420px) {
+  h1 {
+    display: none;
   }
 }
 @media (max-width: 480px) {
@@ -673,6 +730,31 @@ button.primary:hover:not(:disabled),
     display: block;
     outline: 0.15mm solid #bbbace;
     border-radius: 0;
+  }
+  #sheets .front,
+  #sheets .back {
+    display: grid;
+    place-items: center;
+    outline: 0.2mm solid #474459;
+  }
+  #sheets .front {
+    background: #1b1b24;
+  }
+  #sheets .back i {
+    width: 8mm;
+    height: 8mm;
+    border-radius: 50%;
+    border: 0.25mm dashed #514693;
+    background:
+      linear-gradient(#514693, #514693) center / 0.25mm 100% no-repeat,
+      linear-gradient(#514693, #514693) center / 100% 0.25mm no-repeat;
+  }
+  #sheets section {
+    position: absolute;
+    top: 192mm;
+    left: 25mm;
+    font-size: 10pt;
+    line-height: 1.8;
   }
   #sheets .round canvas {
     border-radius: 50%;

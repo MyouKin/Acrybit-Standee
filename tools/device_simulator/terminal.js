@@ -1,10 +1,12 @@
 // Standalone Acrybit v1 client. Its only link to the host is this WebSocket.
 import { Receiver } from './receiver.js'
+import kit from './waveshare.json' with { type: 'json' }
 
 const $ = id => document.getElementById(id)
 const canvas = document.querySelector('canvas')
 const ctx = canvas.getContext('2d', { alpha: false })
-const preset = { s3: [240, 320, 10], p4: [480, 800, 24] }
+const native = kit.display
+const preset = { s3: [240, 320, 10], p4: [native.width, native.height, native.fps], p43: [480, 800, 24] }
 const autoCode = location.hash.slice(1)
 history.replaceState(null, '', location.pathname)
 let code = '',
@@ -82,7 +84,8 @@ function start() {
 }
 function update(event) {
   const config = preset[$('preset').value]
-  const [width, height, fps] = config || [display?.width || 320, display?.height || 480, display?.fps || 12]
+  const current = display || native
+  const [width, height, fps] = config || [current.width, current.height, current.fps]
   desired =
     !config && event.currentTarget === $('preset')
       ? undefined

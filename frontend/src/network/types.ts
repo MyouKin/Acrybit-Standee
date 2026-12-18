@@ -128,6 +128,7 @@ export type ChatEvent =
   | { type: 'warning'; message: string }
   | { type: 'behavior'; value: Reaction }
   | { type: 'done' }
+export type Framing = 'full' | 'upper'
 export type Display = {
   width: number
   height: number
@@ -135,6 +136,11 @@ export type Display = {
   format: 'jpeg' | 'rgb565' | 'png'
   quality: number
 }
+export type HostDisplayEvent =
+  | { type: 'demand'; frames: number; poses: number; p4?: boolean; display: Display; view: Framing }
+  | { type: 'button'; button: 'tap' | 'stop' }
+  | { type: 'touch' | 'p4touch'; x: number; y: number }
+
 export type Device = {
   code: string
   lan: boolean
@@ -144,6 +150,7 @@ export type Device = {
   display: Display
 }
 export type WindowInfo = {
+  openP4?: boolean
   width: number
   height: number
   pin: boolean

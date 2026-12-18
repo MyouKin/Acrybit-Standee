@@ -14,7 +14,7 @@
         ><svg viewBox="0 0 26 26" aria-hidden="true">
           <path fill="#7561d6" d="M10 3Q13-1 16 3L25 20Q26 24 22 24H4Q0 24 1 20Z" />
           <path fill="white" d="M13 7Q13 14 20 14Q13 14 13 21Q13 14 6 14Q13 14 13 7" /></svg
-        >Acrybit</span
+        ><span>Acrybit</span></span
       >
       <h1>ESP32 选屏模拟器</h1>
       <span id="status" role="status">等待连接</span>
@@ -32,7 +32,11 @@
             <button data-value="one" aria-pressed="true">单屏预览</button
             ><button data-value="all" aria-pressed="false">等比例对比</button>
           </div>
-          <div class="switch" id="zoom">
+          <div class="switch" id="framing" role="group" aria-label="人物视角">
+            <button data-value="full" aria-pressed="true">全身</button>
+            <button data-value="upper" aria-pressed="false">上半身</button>
+          </div>
+          <div class="switch" id="zoom" hidden>
             <button data-value="1" aria-pressed="true">完整</button
             ><button data-value="1.65" aria-pressed="false">半身</button
             ><button data-value="3.2" aria-pressed="false">近景</button>
@@ -42,7 +46,7 @@
           <div id="single">
             <div class="stand">
               <div class="frame">
-                <canvas id="screen" width="480" height="800" aria-label="屏幕预览"></canvas>
+                <canvas id="screen" width="320" height="480" aria-label="屏幕预览"></canvas>
               </div>
               <span class="foot"></span>
               <span class="measure" id="height"></span>
@@ -74,9 +78,7 @@
           <div><b id="delay">—</b>到屏延迟 ms</div>
           <div><b id="dropped">—</b>跳过帧数</div>
         </div>
-        <div class="still caption" hidden>
-          本机静帧选型 · 屏幕可视区按同一比例估算，边框与底座为示意。可用右上角换图，图片仅在本页读取。
-        </div>
+        <div class="still caption" hidden>单屏按窗口缩放，打印纸样可查看实际大小。换图仅在本页读取。</div>
       </section>
       <aside>
         <div id="family" class="switch">
@@ -103,6 +105,7 @@
               <option value="0">推荐</option>
               <option>6</option>
               <option>10</option>
+              <option>12</option>
               <option>15</option>
               <option>24</option>
               <option>30</option>
@@ -121,9 +124,10 @@
           <div class="live">实际码流<span id="negotiated">等待画面</span></div>
           <div>RGB565 双缓冲<span id="memory"></span></div>
           <div>全屏 RGB565 负载<span id="band"></span></div>
+          <div id="spi" hidden>SPI 整帧理论下限<span id="spi-time"></span></div>
           <small id="warning"></small>
         </div>
-        <button class="primary" id="save" disabled>导出 QEMU 测试帧 · 320 × 480</button>
+        <button class="primary" id="save" disabled>导出 P4 测试帧 · 320 × 480</button>
         <small
           >单价来自国内商城，未核实库存。模拟结果不代表实机性能。<span class="live"
             >多端共用首个终端的码流。限速通过延后显示和确认模拟。</span

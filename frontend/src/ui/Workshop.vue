@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import FramingSwitch from './FramingSwitch.vue'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { Save, Play, Square, WandSparkles, Download, LoaderCircle, X, Trash2 } from '@lucide/vue'
 import { desk } from '../app/desk'
@@ -198,6 +199,7 @@ onBeforeUnmount(() => {
   <p v-if="ui.character?.kind === 'portrait'" class="hint">
     当前为静态立绘，仅能摆动身体和呼吸。请切换 Live2D 或程序化测试角色体验更多动作。
   </p>
+  <FramingSwitch />
   <form @submit.prevent="guard(generate)">
     <label class="field">
       <textarea

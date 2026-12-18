@@ -8,3 +8,4 @@
 - `tools/character_creator` 只按显式命令导出独立角色包。`tools/device_simulator` 只通过 docs/PROTOCOL.md 的网络协议收发。两者均不依赖桌面私有实现。
 - Python 文件和线协议字段用 snake_case，TypeScript 变量用 camelCase，Vue 组件用 PascalCase，模型 ID 保持原值。接口变更同步更新协议文档、类型和测试。
 - 验证使用 `./scripts/test.sh`，图形检查使用 `./scripts/test.sh --gui`。依赖、运行方式和验证边界见 README、docs/TEST_REPORT.md。实际设备、测试替身和未经验证的能力要分开记录。
+- 每次完成调试后向用户提供本机启动、查状态、停止命令，并说明是否留有运行中的实例。当前 P4 联调用 `./start.sh start --local --p4`、`./start.sh status`、`./start.sh stop`。

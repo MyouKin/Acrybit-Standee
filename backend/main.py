@@ -97,6 +97,7 @@ def create_app(root: Path = HOME, token: str | None = None):
     app = FastAPI(lifespan=lifespan, openapi_url=None, docs_url=None, redoc_url=None)
     app.state.store = store
     app.state.gateway = gateway
+    app.state.local = local
 
     def authenticated(conn):
         secret = conn.cookies.get("acrybit_session", "")

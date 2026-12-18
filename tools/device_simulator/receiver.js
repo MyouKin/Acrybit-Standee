@@ -118,12 +118,13 @@ export class Receiver {
   #connection
   #retry
 
-  constructor({ onState, onFrame, onStats, onReset, onWelcome }) {
+  constructor({ onState, onFrame, onStats, onReset, onWelcome, onFraming }) {
     this.onState = onState
     this.onFrame = onFrame
     this.onStats = onStats
     this.onReset = onReset
     this.onWelcome = onWelcome
+    this.onFraming = onFraming
   }
 
   start(code, display) {
@@ -215,9 +216,12 @@ export class Receiver {
               if (valid()) this.onStats(meter.sample())
             }, 1000)
             this.onWelcome(event.display)
+            this.onFraming?.(event.view || 'full')
             if (!valid()) return
             host = Boolean(event.host)
             this.onState(host ? '已连接' : '等待渲染', host, false)
+          } else if (event.type === 'framing' && conn.ready) {
+            this.onFraming?.(event.view)
           } else if (event.type === 'pong' && conn.ready) {
             lastPong = performance.now()
             meter.pong(event)

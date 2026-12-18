@@ -1,4 +1,4 @@
-"""Run the C receiver on Espressif's emulated ESP32-C3 and verify its virtual RGB panel."""
+"""Check the C receiver on ESP32-P4 (esp-emu) or ESP32-C3 (Espressif QEMU)."""
 
 import argparse
 import hashlib
@@ -10,25 +10,34 @@ import tempfile
 import time
 from pathlib import Path
 
+if __package__:
+    from . import p4
+else:
+    import p4
+
 HERE = Path(__file__).resolve().parent
 WIRE = HERE.parent / "embedded_export"
 WORK = HERE.parents[1] / ".local" / "esp32_qemu"
 HEADER = struct.Struct("!4sBBHIHHQI")
 WIDTH, HEIGHT = 320, 480
 
-# Espressif v6.1 tools.json and Ubuntu 24.04 amd64 package manifests.
+# Espressif tools.json and Ubuntu 24.04 amd64 package manifests.
+ESP_EMU = "espressif/esp-emulator/releases/download/v1.2.0/esp-emu-1.2.0-x86_64-unknown-linux-gnu.tar.gz"
+P4_RUNTIME = {ESP_EMU: "560236344fd69dc8d74bc862c79aea01f7a69ac626ae3f54b1b0946bbce078c1"}
 QEMU = (
     "espressif/qemu/releases/download/esp-develop-9.2.2-20260417/"
     "qemu-riscv32-softmmu-esp_develop_9.2.2_20260417-x86_64-linux-gnu.tar.xz"
 )
-DEBS = {
+SLIRP = {
     "main/libs/libslirp/libslirp0_4.7.0-1ubuntu3.1_amd64.deb": "4efa2d1c509de4d10fe965e86a3d864bf542996caf476d9111fd882c73857164",
+}
+COMPILER = {
     "universe/b/binutils-riscv64-unknown-elf/binutils-riscv64-unknown-elf_2.42-1ubuntu1+6_amd64.deb": "d42d42efdaa0563155d0e1263675852255b20864cc525db9265247a5dec2ce30",
     "universe/g/gcc-riscv64-unknown-elf/gcc-riscv64-unknown-elf_13.2.0-11ubuntu1+12_amd64.deb": "47d4670801c391c65513e2002a19280c6bbdba158f5a467ac5100bff813de0e3",
 }
-ARCHIVES = {
+C3_RUNTIME = {
     QEMU: "547f03e04701a92cbb699f7f7d015adc1f5b5ef93cbb94c0dd9b7107e2d84e77",
-    **DEBS,
+    **SLIRP,
 }
 
 
@@ -45,7 +54,7 @@ def download(path: str, digest: str, offline: bool) -> Path:
         raise ValueError(f"{archive.name} 缺失或校验失败，请去掉 --offline 后重试")
     mirrors = (
         ["dl.espressif.cn/github_assets", "dl.espressif.com/github_assets", "github.com"]
-        if path == QEMU
+        if path in (QEMU, ESP_EMU)
         else ["repo.huaweicloud.com/ubuntu/pool", "archive.ubuntu.com/ubuntu/pool"]
     )
     # Ignore user curl configuration. Extract only verified, pinned archives.
@@ -76,22 +85,35 @@ def download(path: str, digest: str, offline: bool) -> Path:
     raise ValueError(f"{archive.name} 下载或 SHA-256 校验失败")
 
 
-def toolchain(offline: bool) -> Path:
-    version = hashlib.sha256("".join(ARCHIVES.values()).encode()).hexdigest()[:12]
-    folder = WORK / ("toolchain-" + version)
+def cache_path(archives: dict[str, str]) -> Path:
+    version = hashlib.sha256("".join(archives.values()).encode()).hexdigest()[:12]
+    return WORK / ("toolchain-" + version)
+
+
+def install(archives: dict[str, str], offline: bool) -> Path:
+    folder = cache_path(archives)
     if folder.is_dir():
         return folder
     if platform.system() != "Linux" or platform.machine() != "x86_64":
         raise ValueError("自动准备工具仅支持 x86_64 Linux，已测试 Ubuntu 24.04")
     with tempfile.TemporaryDirectory(dir=WORK) as stage:
-        for path, digest in ARCHIVES.items():
+        for path, digest in archives.items():
             archive = download(path, digest, offline)
-            if path == QEMU:
-                subprocess.run(["tar", "-xJf", archive, "--strip-components=1", "-C", stage], check=True)
+            if path in (QEMU, ESP_EMU):
+                subprocess.run(["tar", "-xf", archive, "--strip-components=1", "-C", stage], check=True)
             else:
                 subprocess.run(["dpkg-deb", "-x", archive, stage], check=True)
         Path(stage).rename(folder)
     return folder
+
+
+def toolchain(target: str, offline: bool) -> tuple[Path, Path]:
+    # Reuse v0.2.0's combined GCC + QEMU installation. Fresh P4 installs do not need QEMU.
+    legacy = cache_path({**C3_RUNTIME, **COMPILER})
+    compiler = legacy if legacy.is_dir() else install(COMPILER, offline)
+    if target == "p4":
+        return compiler, install(P4_RUNTIME, offline)
+    return compiler, legacy if legacy.is_dir() else install(C3_RUNTIME, offline)
 
 
 def test_chart() -> bytes:
@@ -117,17 +139,20 @@ def validate(data: bytes):
     return w, h, f"ACRY {seq:08x} {timestamp:016x} READY"
 
 
-def emulate(build: Path, tools: Path, expected: str):
+def compile_image(build: Path, tools: Path, target: str):
+    architecture = (
+        ["-march=rv32imafc", "-mabi=ilp32f", "-DACRYBIT_P4"]
+        if target == "p4"
+        else ["-march=rv32imc", "-mabi=ilp32"]
+    )
     env = {
         **os.environ,
         "PATH": str(tools / "usr/bin") + os.pathsep + os.environ["PATH"],
-        "LD_LIBRARY_PATH": str(tools / "usr/lib/x86_64-linux-gnu"),
     }
     subprocess.run(
         [
             tools / "usr/bin/riscv64-unknown-elf-gcc",
-            "-march=rv32imc",
-            "-mabi=ilp32",
+            *architecture,
             "-ffreestanding",
             "-nostdlib",
             "-fno-builtin",
@@ -139,7 +164,7 @@ def emulate(build: Path, tools: Path, expected: str):
             "-Os",
             f"-I{HERE}",
             f"-I{WIRE}",
-            f"-T{HERE / 'c3.ld'}",
+            f"-T{HERE / (target + '.ld')}",
             HERE / "start.S",
             HERE / "display.c",
             WIRE / "acrybit_wire.c",
@@ -151,6 +176,17 @@ def emulate(build: Path, tools: Path, expected: str):
         check=True,
         timeout=30,
     )
+    if target == "p4":
+        subprocess.run(
+            [tools / "usr/bin/riscv64-unknown-elf-objcopy", "-O", "binary", "frame.elf", "firmware.bin"],
+            cwd=build,
+            check=True,
+            timeout=10,
+        )
+
+
+def emulate_c3(build: Path, tools: Path, expected: str):
+    env = {**os.environ, "LD_LIBRARY_PATH": str(tools / "usr/lib/x86_64-linux-gnu")}
     cmd = [
         tools / "bin/qemu-system-riscv32",
         "-machine",
@@ -209,8 +245,29 @@ def check_panel(file: Path, data: bytes, w: int, h: int):
             raise ValueError(f"屏幕回读不一致，坐标 ({i % w}, {i // w})")
 
 
+def verify(data: bytes, target: str, offline: bool, output: Path):
+    if target not in ("p4", "c3"):
+        raise ValueError("未知芯片")
+    w, h, expected = validate(data)
+    compiler, runtime = toolchain(target, offline)
+    with tempfile.TemporaryDirectory(dir=WORK) as tmp:
+        build = Path(tmp)
+        (build / "frame.bin").write_bytes(data)
+        compile_image(build, compiler, target)
+        if target == "p4":
+            p4.boot(build, runtime / "esp-emu", expected, w, h)
+        else:
+            emulate_c3(build, runtime, expected)
+        shot = build / "screen.ppm"
+        check_panel(shot, data, w, h)
+        shot.replace(output)
+    print(f"PASS  RGB565 {w} × {h} · {w * h:,} 个像素全部一致 · 4 项错误输入检查通过")
+    print(output)
+
+
 def main():
-    parser = argparse.ArgumentParser(description="ESP32-C3 虚拟机 · RGB565 接收与逐像素回读")
+    parser = argparse.ArgumentParser(description="ESP32-P4 · ST7796 320×480 RGB565 写入校验")
+    parser.add_argument("--target", choices=("p4", "c3"), default="p4", help="默认 P4 esp-emu，可选 C3 QEMU")
     parser.add_argument("--offline", action="store_true", help="仅使用本地工具或已下载的校验包")
     parser.add_argument("--frame", type=Path, help="可选的 Acrybit v1 RGB565-BE 二进制帧文件")
     args = parser.parse_args()
@@ -221,21 +278,11 @@ def main():
             data = src.read(HEADER.size + WIDTH * HEIGHT * 2 + 1)
     else:
         data = test_chart()
-    w, h, expected = validate(data)
-    tools = toolchain(args.offline)
-    with tempfile.TemporaryDirectory(dir=WORK) as tmp:
-        build = Path(tmp)
-        (build / "frame.bin").write_bytes(data)
-        emulate(build, tools, expected)
-        shot = build / "screen.ppm"
-        check_panel(shot, data, w, h)
-        shot.replace(WORK / "screen.ppm")
-    print(f"PASS  RGB565 {w} × {h} · {w * h:,} 个像素全部一致 · 4 项错误输入检查通过")
-    print(WORK / "screen.ppm")
+    verify(data, args.target, args.offline, WORK / ("p4-screen.ppm" if args.target == "p4" else "screen.ppm"))
 
 
 if __name__ == "__main__":
     try:
         main()
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
-        raise SystemExit(f"ESP32-C3 检查失败 · {exc}") from exc
+        raise SystemExit(f"ESP32 帧检查失败 · {exc}") from exc

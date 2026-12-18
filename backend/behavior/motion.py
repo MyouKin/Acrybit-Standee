@@ -96,6 +96,14 @@ class Motion(Schema):
     duration_ms: int = Field(ge=350, le=8000, strict=True)
     curves: list[Curve] = Field(min_length=1, max_length=24)
 
+    def dips_below_neutral(self, axis: Parameter) -> bool:
+        """A validated clip already returns to neutral. Check the downward part of a nod."""
+        for curve in self.curves:
+            if curve.parameter == axis.id:
+                neutral = 0 if curve.mode == "additive" else axis.default
+                return any(key.value < neutral - 1e-5 for key in curve.keyframes[1:-1])
+        return False
+
 
 class Catalog(Schema):
     parameters: list[Parameter] = Field(max_length=1024)
@@ -110,6 +118,14 @@ class Catalog(Schema):
 
     def supported(self):
         return {p.id: p for p in self.parameters if p.writable}
+
+    def nod_axis(self) -> Parameter:
+        # The offline nod also drives body pitch. Use it only when the head cannot bow.
+        for semantic in ("head.pitch", "body.pitch"):
+            for p in self.parameters:
+                if p.writable and p.semantic == semantic and p.min < p.default:
+                    return p
+        raise ValueError("此模型没有可以向下点头的俯仰参数，请检查参数映射")
 
 
 class Workshop(Schema):

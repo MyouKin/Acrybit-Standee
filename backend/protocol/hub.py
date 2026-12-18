@@ -15,6 +15,7 @@ from pydantic import Field
 from backend.config import Schema
 from backend.protocol.frames import VERSION, Display, header
 from backend.protocol.pose import Label, PoseEvent
+from backend.protocol.serial_p4 import FOREGROUND_SIZE
 
 
 class Hello(Schema):
@@ -30,6 +31,11 @@ class Hello(Schema):
 class Button(Schema):
     type: Literal["button"]
     button: Literal["tap", "stop"]
+
+
+class Framing(Schema):
+    type: Literal["framing"]
+    view: Literal["full", "upper"]
 
 
 class Touch(Schema):
@@ -77,9 +83,11 @@ class DisplayHub:
     def __init__(self):
         self.code = secrets.token_hex(6).upper()
         self.host: WebSocket | None = None
+        self.p4: asyncio.Queue[bytes] | None = None
         self.clients: set[Client] = set()
         self.owner_display = Display()
         self.options = self.owner_display.model_copy()
+        self.view = "full"
         self.capabilities = {"gestures": [], "expressions": []}
         self.lock = asyncio.Lock()
 
@@ -90,7 +98,7 @@ class DisplayHub:
     def info(self):
         return {
             "code": self.code,
-            "device_count": len(self.clients),
+            "device_count": len(self.clients) + int(self.p4 is not None),
             "display": self.options.model_dump(),
             "dropped": sum(c.dropped for c in self.clients),
         }
@@ -105,11 +113,25 @@ class DisplayHub:
         await self.send_host(
             {
                 "type": "demand",
+                "p4": self.p4 is not None,
                 "frames": sum(c.hello.mode == "frames" for c in self.clients),
                 "poses": sum(c.hello.mode == "pose" for c in self.clients),
                 "display": self.options.model_dump(),
+                "view": self.view,
             }
         )
+
+    async def change_view(self, event):
+        # The shared frame stream has one composition. Never write a device action to user preferences.
+        framing = Framing.model_validate(event)
+        if framing.view == self.view:
+            return
+        self.view = framing.view
+        await self.demand()
+        for c in list(self.clients):
+            if c.hello.mode == "frames":
+                with contextlib.suppress(TimeoutError, WebSocketDisconnect, RuntimeError, OSError):
+                    await c.transmit({"type": "framing", "view": self.view})
 
     async def reset(self):
         self.code = secrets.token_hex(6).upper()
@@ -140,13 +162,21 @@ class DisplayHub:
                 if self.host is not ws or msg["type"] == "websocket.disconnect":
                     break
                 if (frame := msg.get("bytes")) is not None:
+                    if frame.startswith(b"P4FG"):
+                        if self.p4 is not None and len(frame) == FOREGROUND_SIZE:
+                            if self.p4.full():
+                                self.p4.get_nowait()
+                            self.p4.put_nowait(frame)
+                        continue
                     header(frame)
                     for c in self.clients:
                         if c.hello.mode == "frames":
                             c.push(frame)
                 elif (raw := msg.get("text")) and len(raw) < 16000:
                     event = json.loads(raw)
-                    if event["type"] == "capabilities":
+                    if event["type"] == "framing":
+                        await self.change_view(event)
+                    elif event["type"] == "capabilities":
                         self.capabilities = {
                             key: [v for v in event.get(key, []) if isinstance(v, str) and 0 < len(v) <= 180][
                                 :128
@@ -179,6 +209,7 @@ class DisplayHub:
 
     async def commands(self, client: Client):
         last_touch = 0.0
+        last_view = 0.0
         while client in self.clients:
             raw = await asyncio.wait_for(client.socket.receive_text(), timeout=25)
             if len(raw) > 2048:
@@ -198,6 +229,12 @@ class DisplayHub:
                         "dropped": client.dropped,
                     }
                 )
+            elif kind == "framing" and client.hello.mode == "frames" and client in self.clients:
+                # Rate-limit changes without dropping the last view selected by the user.
+                await asyncio.sleep(max(0, last_view + 0.1 - time.monotonic()))
+                if client in self.clients:
+                    await self.change_view(event)
+                    last_view = time.monotonic()
             elif kind in ("touch", "button") and time.monotonic() - last_touch > 0.14:
                 validated = (Touch if kind == "touch" else Button).model_validate(event)
                 await self.send_host(validated.model_dump())
@@ -232,6 +269,7 @@ class DisplayHub:
                     "type": "welcome",
                     "version": VERSION,
                     "display": self.options.model_dump(),
+                    "view": self.view,
                     "host": bool(self.host),
                     **self.shared(hello),
                 }

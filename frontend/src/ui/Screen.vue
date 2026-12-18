@@ -15,18 +15,22 @@ import { desk, desktop } from '../app/desk'
 import { api, json } from '../network/api'
 import type { Display, Device } from '../network/types'
 import Range from './Range.vue'
+import FramingSwitch from './FramingSwitch.vue'
+import kit from '../../../tools/device_simulator/waveshare.json'
+import { prototypeGeometry } from '../calibration/geometry'
 
 const d = desk(),
   { ui, stats, v, guard } = d
+const native: Display = { ...kit.display, format: 'jpeg' }
 const sizes = [
   [240, 320],
-  [320, 480],
+  [native.width, native.height],
   [480, 800],
   [720, 1280],
 ]
 const win = ref({ width: ui.window.width, height: ui.window.height })
 const target = ref<Display>({
-  ...(ui.device?.display || { width: 320, height: 480, format: 'jpeg', fps: 12, quality: 0.84 }),
+  ...(ui.device?.display || native),
 })
 const ip = ref('')
 const enlarged = ref(false)
@@ -66,6 +70,15 @@ async function apply() {
   ui.device = await api<Device>('display', json(target.value, 'PUT'))
   d.notify('已应用显示输出设置')
 }
+async function usePrototype() {
+  ui.device = await api<Device>('display', json(native, 'PUT'))
+  target.value = { ...ui.device.display }
+  await resize(native.width, native.height)
+  const { screenW, screenH } = prototypeGeometry()
+  Object.assign(v.cal, { screenW, screenH })
+  await d.saveVisuals()
+  d.notify('已应用微雪 3.5″ 尺寸与输出，保留现有镜头标定')
+}
 async function lan() {
   ui.device = await api<Device>('lan?enabled=' + !ui.device?.lan, { method: 'PUT' })
   ip.value = ''
@@ -93,6 +106,16 @@ watch(
 <template>
   <div class="heading"><h3>显示与设备</h3></div>
   <div v-if="ui.device">
+    <b>微雪 P4 3.5″ · {{ kit.variant }}</b>
+    <p class="note">{{ kit.soc }} + {{ kit.wireless }} · {{ kit.lcd }} / {{ kit.bus }} · {{ kit.camera }}</p>
+    <FramingSwitch />
+    <p v-if="d.stats.p4" class="note">
+      P4 已通过 USB
+      连接。右上角风景键切换后摄、晴空和暮色，眼睛键隐藏或恢复背景。点空白处收起或显示按钮，长按画面切换视角。
+    </p>
+    <button class="link" @click="guard(usePrototype)">
+      应用原型尺寸与输出 · {{ native.width }} × {{ native.height }} · {{ native.fps }} FPS
+    </button>
     <button class="primary wide" @click="open(true)"><PanelsTopLeft />ESP32 选屏模拟器</button>
     <button class="secondary wide" @click="open()"><MonitorSmartphone />打开独立模拟终端</button>
     <div class="readings">
@@ -109,7 +132,8 @@ watch(
     <details>
       <summary>手机与局域网接入</summary>
       <p class="note">
-        开启后，同一网络内持码的设备可查看合成画面并回传触摸，包括当前显示的后摄背景和字幕。仅在可信网络使用，连接为明文。
+        开启后，同一网络内持码的设备可查看合成画面并回传触摸，包括桌面上的后摄背景和字幕。P4
+        板载摄像头画面只留在板上。仅在可信网络使用，连接为明文。
       </p>
       <button class="secondary" @click="guard(lan)">{{ ui.device.lan ? '关闭局域网' : '开启局域网' }}</button>
       <template v-if="ui.device.lan">
@@ -175,7 +199,7 @@ watch(
           v-if="target.format === 'jpeg'"
         />
         <button class="secondary">应用输出设置</button>
-        <p class="note">终端共用一个画面档位。S3 和 P4 档位仅用于模拟，实际性能取决于设备与网络。</p>
+        <p class="note">网络终端共用一个画面档位。USB 立牌独立输出 320 × 480，帧率随画面变化。</p>
       </form>
     </details>
   </div>

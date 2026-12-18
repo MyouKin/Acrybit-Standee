@@ -13,8 +13,10 @@ from pathlib import Path
 import uvicorn
 
 from backend.config import HOME, ROOT
+from backend.electron import runtime_dir
 from backend.main import create_app
 from backend.protocol.gateway import LocalUvicorn
+from backend.protocol.serial_p4 import P4Display
 
 
 def session_file(target: Path, origin: str, token: str):
@@ -25,15 +27,16 @@ def session_file(target: Path, origin: str, token: str):
         os.link(tmp.name, target)
 
 
-async def run(args):
+async def run(args, *, stop=None, before_desktop=None):
     token = secrets.token_hex(32)
     sock = socket.socket()
     sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     sock.bind(("127.0.0.1", args.port))
     origin = f"http://127.0.0.1:{sock.getsockname()[1]}"
+    app = create_app(HOME, token)
     server = LocalUvicorn(
         uvicorn.Config(
-            create_app(HOME, token),
+            app,
             log_level="warning",
             access_log=False,
             ws_per_message_deflate=False,
@@ -43,11 +46,11 @@ async def run(args):
         )
     )
     task = asyncio.create_task(server.serve(sockets=[sock]))
-    stop = asyncio.Event()
+    stop = stop or asyncio.Event()
     loop = asyncio.get_running_loop()
     for sig in [signal.SIGTERM, signal.SIGINT, signal.SIGHUP]:
         loop.add_signal_handler(sig, stop.set)
-    process = None
+    process = preload = usb = None
     try:
         while not server.started:
             if task.done():
@@ -60,7 +63,16 @@ async def run(args):
                 print(f"浏览器本机入口（请勿分享） {origin}/#session={token}", flush=True)
             await stop.wait()
         else:
-            binary = ROOT / "frontend/node_modules/electron/dist/electron"
+            app.state.p4 = None
+            if os.environ.get("ACRYBIT_OPEN_P4") != "1":
+                app.state.p4 = P4Display.configured(HOME)
+                if app.state.p4:
+                    usb = asyncio.create_task(app.state.p4.run(app.state.gateway.hub))
+            if before_desktop:
+                preload = before_desktop(app)
+            if stop.is_set():
+                return
+            binary = (await asyncio.to_thread(runtime_dir)) / "electron"
             print(f"Acrybit · 本地服务 {origin}", flush=True)
             env = {**os.environ, "ACRYBIT_ORIGIN": origin, "ACRYBIT_SESSION": token}
             env.pop("ELECTRON_RUN_AS_NODE", None)
@@ -74,6 +86,12 @@ async def run(args):
             if process.returncode:
                 raise SystemExit(process.returncode)
     finally:
+        if usb:
+            usb.cancel()
+            await asyncio.gather(usb, return_exceptions=True)
+        if preload:
+            preload.cancel()
+            await asyncio.gather(preload, return_exceptions=True)
         if process and process.returncode is None:
             process.terminate()
             try:

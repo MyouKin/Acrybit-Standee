@@ -1,15 +1,26 @@
 import { printLayout } from './paper.js'
 import { Receiver } from './receiver.js'
 import { pack, rgb565 } from './wire.js'
-import { panels, product, request, frameBudget, wireDelay, paint, touchPoint } from './panels.js'
+import {
+  prototypePanel,
+  panelGroups,
+  product,
+  request,
+  frameBudget,
+  spiTime,
+  wireDelay,
+  paint,
+  touchPoint,
+} from './panels.js'
 
 const $ = id => document.getElementById(id)
 const screen = $('screen'),
   stand = document.querySelector('.stand')
 const still = $('still')
-let selected = panels[0],
+let selected = prototypePanel,
   family = 0,
   compare = false,
+  view = 'full',
   zoom = 1
 let code = '',
   running = false,
@@ -20,7 +31,13 @@ let code = '',
   mapped,
   latest,
   frozen = false
-const group = () => panels.slice(family * 6, family * 6 + 6)
+const group = () => panelGroups[family]
+const prototypeMode = () => selected === prototypePanel && !compare
+function markView(next) {
+  if (next !== 'full' && next !== 'upper') return
+  view = next
+  for (const button of $('framing').children) button.ariaPressed = String(button.dataset.value === view)
+}
 const cards = new Map()
 function selectSwitch(id, change) {
   $(id).onclick = e => {
@@ -61,15 +78,26 @@ function size() {
   if (compare) {
     const total = group().reduce((n, p) => n + p.mm[0], 0)
     const maxH = Math.max(...group().map(p => p.mm[1]))
-    const scale = Math.min((h - 110) / maxH, (w - (w < 430 ? 65 : 143)) / total)
+    const row = getComputedStyle($('row'))
+    const margin = 2 * parseFloat(row.paddingLeft) + (cards.size - 1) * parseFloat(row.columnGap)
+    const borders =
+      2 * cards.size * parseFloat(getComputedStyle($('row').querySelector('.frame')).paddingLeft)
+    const scale = Math.min((h - 110) / maxH, (w - margin - borders - 16) / total)
     $('row').style.bottom = Math.max(0, (h - maxH * scale - 110) / 2) + 'px'
     for (const [p, { canvas }] of cards) {
       canvas.style.width = Math.max(4, p.mm[0] * scale) + 'px'
       canvas.style.aspectRatio = p.mm.join('/')
     }
   } else {
-    const ratio = selected.mm[0] / selected.mm[1]
-    const width = Math.max(20, Math.min(w - 120, (h - 84) * ratio, 415))
+    const [sw, sh] = selected.mm
+    const [bw, bh] = selected.body || selected.mm
+    const scale = Math.max(20 / sw, Math.min((w - 104) / bw, (h - (selected.body ? 44 : 84)) / bh, 415 / sw))
+    if (selected.body) {
+      stand.style.setProperty('--side', ((bw - sw) * scale) / 2 + 'px')
+      stand.style.setProperty('--end', ((bh - sh) * scale) / 2 + 'px')
+      stand.style.setProperty('--corner', selected.radius * scale + 'px')
+    }
+    const width = sw * scale
     screen.style.width = width + 'px'
     screen.style.aspectRatio = selected.mm.join('/')
   }
@@ -77,7 +105,9 @@ function size() {
 function render(force = false) {
   if (!source || (frozen && !force)) return
   const mirror = $('mirror').checked
-  mapped = paint(screen, source, selected, zoom, mirror)
+  // Live frames have already been composed by the host, including subtitles.
+  const crop = prototypeMode() ? (still && view === 'upper' ? 2.01 : 1) : zoom
+  mapped = paint(screen, source, selected, crop, mirror)
   if (compare) {
     for (const [p, { canvas }] of cards) {
       if (p.shape === 'paper' && !force && canvas.dataset.ready) continue
@@ -96,20 +126,34 @@ function update() {
   }
   $('row').hidden = !compare
   $('single').hidden = compare
+  $('framing').hidden = !prototypeMode()
+  $('zoom').hidden = prototypeMode()
   $('height').textContent = p.mm[1] + ' mm'
   $('product').textContent = p.part
   $('store').href = product(p)
-  $('price').textContent = p.price ? '¥' + p.price.toFixed(2) : '询价'
+  $('price').textContent = p === prototypePanel ? '原型机' : p.price ? '¥' + p.price.toFixed(2) : '询价'
   $('dims').textContent =
-    p.sku + ' · ' + p.bus + ' · ' + p.pixels.join(' × ') + ' px · 约 ' + p.mm.join(' × ') + ' mm'
+    p.sku +
+    ' · ' +
+    p.bus +
+    ' · ' +
+    p.pixels.join(' × ') +
+    ' px · ' +
+    (p.body ? '' : '约 ') +
+    p.mm.join(' × ') +
+    ' mm'
   $('tip').textContent = p.tip
   $('hint').textContent = compare
     ? '同一比例 · 数值为屏高，点击屏幕选型'
-    : still
-      ? '预览已放大 · 按标注估算尺寸'
-      : p.shape === 'paper'
-        ? '静帧示意 · 不回传触摸'
-        : '点击画面回传触摸 · 尺寸为估算'
+    : p.body
+      ? still
+        ? '标线为显示区高度 · 本机静帧'
+        : '切换视角同步到桌面 · 轻触人物互动'
+      : still
+        ? '预览已放大 · 按标注估算尺寸'
+        : p.shape === 'paper'
+          ? '静帧示意 · 不回传触摸'
+          : '点击画面回传触摸 · 尺寸为估算'
   stand.className = 'stand ' + (p.shape || '')
   size()
   const next = request(p, compare, $('format').value, Number($('rate').value))
@@ -125,6 +169,9 @@ function budget() {
   $('memory').textContent =
     b.doubleKiB.toFixed(0) + ' KiB' + (selected.ram ? ' / ' + selected.ram + ' MB PSRAM' : '')
   $('band').textContent = b.mbit.toFixed(2) + ' Mbit/s @ ' + fps + ' FPS'
+  $('spi').hidden = !selected.spiMHz
+  if (selected.spiMHz)
+    $('spi-time').textContent = spiTime(selected).toFixed(2) + ' ms @ ' + selected.spiMHz + ' MHz'
   const warning = []
   if (actual) {
     $('negotiated').textContent =
@@ -150,11 +197,13 @@ function state(text, online, invalid) {
   $('status').classList.toggle('ok', online)
   $('status').textContent = text
   $('outage').disabled = !online
+  for (const button of $('framing').children) button.disabled = !still && !online
   $('stop').textContent = running ? '断开' : '重连'
   $('stop').disabled = !code
 }
 const receiver = new Receiver({
   onState: state,
+  onFraming: markView,
   onWelcome(d) {
     actual = d
     budget()
@@ -233,6 +282,11 @@ selectSwitch('zoom', v => {
   zoom = Number(v)
   render(true)
 })
+selectSwitch('framing', v => {
+  markView(v)
+  if (still) render(true)
+  else receiver.send({ type: 'framing', view: v })
+})
 selectSwitch('family', v => {
   family = Number(v)
   populate()
@@ -247,17 +301,18 @@ screen.addEventListener('pointerdown', e => {
 $('save').onclick = () => {
   if (!source) return
   const out = document.createElement('canvas')
-  out.width = 320
-  out.height = 480
+  const [width, height] = prototypePanel.pixels
+  out.width = width
+  out.height = height
   const ctx = out.getContext('2d', { alpha: false })
-  const ratio = Math.min(320 / screen.width, 480 / screen.height)
+  const ratio = Math.min(width / screen.width, height / screen.height)
   const w = screen.width * ratio,
     h = screen.height * ratio
-  ctx.drawImage(screen, (320 - w) / 2, (480 - h) / 2, w, h)
-  const bytes = rgb565(ctx.getImageData(0, 0, 320, 480).data)
+  ctx.drawImage(screen, (width - w) / 2, (height - h) / 2, w, h)
+  const bytes = rgb565(ctx.getImageData(0, 0, width, height).data)
   const packet = pack(
     bytes,
-    { width: 320, height: 480, format: 'rgb565' },
+    { width, height, format: 'rgb565' },
     latest?.seq || 0,
     latest?.timestamp || Date.now(),
   )

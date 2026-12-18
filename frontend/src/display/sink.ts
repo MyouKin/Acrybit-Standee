@@ -1,6 +1,8 @@
-import type { Display } from '../network/types'
+import type { Display, Framing, HostDisplayEvent } from '../network/types'
 import type { AvatarPose, AvatarState } from '../motion/pose'
 import { gestures, type Action } from '../motion/gestures'
+import { p4Grid } from '../calibration/p4'
+import type { Calibration, Viewer } from '../calibration/geometry'
 
 export interface DisplaySink {
   present(
@@ -25,30 +27,65 @@ export class RemoteDisplay implements DisplaySink {
   private retry = 0
   private frames = 0
   private poses = 0
+  usb = false
+  private usbNext = 0
+  private usbSeq = 0
   private expressions: string[] = []
   config?: Display
   sent = 0
   get active() {
-    return this.frames > 0 || this.poses > 0
+    return this.usb || this.frames > 0 || this.poses > 0
   }
   get writable() {
     return this.active && !this.pending && this.ws?.readyState === 1 && this.ws.bufferedAmount <= 512 * 1024
   }
-  connect(touch: (x: number, y: number) => void, update: () => void, stop: () => void) {
+  get showingFrames() {
+    return this.frames > 0
+  }
+  needsFrame(now: number) {
+    return this.showingFrames && this.writable && now + 0.6 >= this.nextFrame
+  }
+  needsUsb(now: number) {
+    return this.usb && this.writable && now >= this.usbNext
+  }
+  foreground(ctx: CanvasRenderingContext2D, now: number, calibration: Calibration, eye?: Viewer) {
+    if (!this.needsUsb(now)) return
+    const grid = p4Grid(calibration, eye)
+    const pixels = ctx.getImageData(0, 0, 320, 480).data
+    const msg = new Uint8Array(8 + grid.length + pixels.length)
+    msg.set([80, 52, 70, 71]) // P4FG, local host socket only
+    new DataView(msg.buffer).setUint32(4, this.usbSeq++)
+    msg.set(grid, 8)
+    msg.set(pixels, 8 + grid.length)
+    this.ws?.send(msg)
+    this.usbNext = (now - this.usbNext >= 1000 / 12 ? now : this.usbNext) + 1000 / 12
+    this.sent++
+  }
+  setView(view: Framing) {
+    if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify({ type: 'framing', view }))
+  }
+  connect(
+    touch: (x: number, y: number, usb?: boolean) => void,
+    update: (view?: Framing) => void,
+    stop: () => void,
+  ) {
     if (this.closed) return
     const ws = (this.ws = new WebSocket('ws://' + location.host + '/api/host'))
     ws.onopen = () => this.capabilities(this.expressions)
     ws.onmessage = event => {
-      const data = JSON.parse(event.data)
+      const data: HostDisplayEvent = JSON.parse(event.data)
       if (data.type === 'demand') {
         if (!this.frames || this.config?.fps !== data.display.fps) this.nextFrame = 0
         this.config = data.display
         this.frames = data.frames
         this.poses = data.poses
-        update()
+        this.usb = !!data.p4
+        update(data.view)
       } else if (data.type === 'button') {
         if (data.button === 'tap') touch(0.5, 0.5)
         if (data.button === 'stop') stop()
+      } else if (data.type === 'p4touch') {
+        touch(data.x, data.y, true)
       } else if (data.type === 'touch') {
         // Undo the exact letterbox used by the worker before hit testing the host.
         const x = 0.5 + (data.x - 0.5) / this.frameRect[0],
@@ -58,6 +95,7 @@ export class RemoteDisplay implements DisplaySink {
     }
     ws.onclose = () => {
       this.frames = this.poses = 0
+      this.usb = false
       if (!this.closed) update()
       if (!this.closed) this.retry = window.setTimeout(() => this.connect(touch, update, stop), 1800)
     }
@@ -90,7 +128,7 @@ export class RemoteDisplay implements DisplaySink {
         }),
       )
     }
-    if (!this.frames || this.pending || now + 0.6 < this.nextFrame) return
+    if (!this.needsFrame(now)) return
     const interval = 1000 / this.config.fps
     // Carry fractional intervals at 60/24 Hz, but never repay a stalled encoder with a burst.
     this.nextFrame = (now - this.nextFrame >= interval ? now : this.nextFrame) + interval

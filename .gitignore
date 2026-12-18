@@ -21,6 +21,7 @@ build/
 *.task
 *.safetensors
 *.acry
+*.p4
 *.moc3
 *.cmo3
 *.psd

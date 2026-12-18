@@ -5,8 +5,8 @@
 #include <stdlib.h>
 
 int main(int argc, char **argv) {
-    const int width = argc > 1 ? atoi(argv[1]) : 240;
-    const int height = argc > 2 ? atoi(argv[2]) : 320;
+    const int width = argc > 1 ? atoi(argv[1]) : 320;
+    const int height = argc > 2 ? atoi(argv[2]) : 480;
     if (width < 80 || width > 1280 || height < 80 || height > 1920) return 2;
     const size_t n = (size_t)width * height;
     uint16_t *pixels = calloc(n, sizeof(uint16_t));

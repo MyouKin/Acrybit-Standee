@@ -1,4 +1,6 @@
-import type { Character, Profile, Capabilities, Gesture, Reaction } from '../network/types'
+import type { Character, Profile, Capabilities, Gesture, Reaction, Framing } from '../network/types'
+import { place, avatarPoint } from '../compositor/framing'
+import kit from '../../../tools/device_simulator/waveshare.json'
 import { renderer, type Avatar } from '../avatar/avatar'
 import { Controller } from '../motion/controller'
 import { clamp, neutral, poseValues, readPose } from '../motion/pose'
@@ -19,7 +21,9 @@ export const emptyCaps = (): Capabilities => ({
   pose: false,
 })
 export const metrics = () => ({
+  view: 'full' as Framing,
   fps: 0,
+  p4: false,
   width: 0,
   height: 0,
   frames: 0,
@@ -52,6 +56,13 @@ export class Stage {
   controller?: Controller
   caption = ''
   private captions = new Captions()
+  private panelCaptions = new Captions()
+  private panel = document.createElement('canvas')
+  private panelContext = this.panel.getContext('2d')!
+  private background = document.createElement('canvas')
+  private panelHit?: ReturnType<typeof place>['bounds']
+  private panelTap?: { x: number; y: number; t: number }
+  clean = false
   private pendingReaction?: { value: Reaction; until: number }
   debug = false
   solo: 'both' | 'character' | 'background' = 'both'
@@ -81,6 +92,10 @@ export class Stage {
     private demand: () => void,
   ) {
     this.g = canvas.getContext('2d', { alpha: true, desynchronized: false })!
+    this.panel.width = kit.display.width
+    this.panel.height = kit.display.height
+    this.background.width = this.panel.width
+    this.background.height = this.panel.height
     this.scene = new Scene(v, warn, () => {
       this.stats.tracker = this.scene.tracking
     })
@@ -89,8 +104,11 @@ export class Stage {
     this.size.observe(canvas)
     this.resize()
     this.remote.connect(
-      (x, y) => this.touch(x, y),
-      () => {
+      (x, y, usb) => this.touch(x, y, usb || this.nativePanel),
+      view => {
+        this.stats.p4 = this.remote.usb
+        if (view) this.stats.view = view
+        if (!this.nativePanel && !this.remote.usb) this.panelHit = undefined
         this.updateDemand()
         demand()
       },
@@ -153,14 +171,27 @@ export class Stage {
   point(x: number, y: number) {
     this.pointer = { x: clamp(x * 2 - 1), y: clamp(1 - y * 2), time: performance.now() }
   }
-  touch(x: number, y: number) {
+  private get nativePanel() {
+    const d = this.remote.config
+    return this.remote.showingFrames && d?.width === this.panel.width && d.height === this.panel.height
+  }
+  setView(view: Framing) {
+    this.stats.view = view
+    this.remote.setView(view)
+  }
+  touch(x: number, y: number, panel = false) {
     if (!this.controller || !this.avatar) return
     this.interact()
-    const v = this.hitView
-    const area = this.avatar.hit((x - v.x) / v.w, (y - v.y) / v.h)
+    const target = panel ? this.panelHit : undefined
+    const p = target
+      ? avatarPoint(target, x * this.panel.width, y * this.panel.height)
+      : avatarPoint(this.hitView, x, y)
+    const area = this.avatar.hit(p.x, p.y)
     this.lastTouch = 'touch ' + area
     this.stats.touches++
-    this.tap = { x, y, t: performance.now() }
+    const tap = { x, y, t: performance.now() }
+    if (target) this.panelTap = tap
+    else this.tap = tap
     this.point(x, y)
     this.cue(/head|头|顔/i.test(area) ? 'wink' : 'head_tilt')
   }
@@ -176,6 +207,7 @@ export class Stage {
   interrupt() {
     this.pendingReaction = undefined
     this.captions.clear()
+    this.panelCaptions.clear()
     this.speaker.stop()
     this.controller?.interrupt()
     this.avatar?.stop?.()
@@ -261,18 +293,40 @@ export class Stage {
     const show = this.solo !== 'background'
     if (this.solo === 'character') g.clearRect(0, 0, w, h)
     else this.scene.paint(g, w, h, now, dt)
-    const small = this.canvas.clientHeight < 510
-    const base = (small ? 0.805 : 0.852) + v.offsetY
-    const cx = 0.5 + v.offsetX
-    const amount = (small ? 0.714 : 0.796) * v.scale
-    // Align both passes to backing pixels to avoid a second fractional filter on thin line art.
-    const aw = Math.max(1, Math.round(Math.min(w * 1.04, h * 0.8) * v.scale)),
-      ah = Math.max(1, Math.round(h * amount))
-    const left = Math.round(w * cx - aw / 2),
-      top = Math.round(h * base - ah * 0.977)
-    this.hitView = { x: left / w, y: top / h, w: aw / w, h: ah / h }
-    if (v.base && show && this.solo === 'both')
-      acrylic(g, cx * w, base * h, Math.min(0.318 * w, 0.19 * h) * v.scale)
+    const native = this.nativePanel
+    const network = native && this.remote.needsFrame(now)
+    const usb = this.remote.needsUsb(now)
+    const output = network || usb
+    const pw = this.panel.width,
+      ph = this.panel.height
+    const ratio = w / Math.max(1, this.canvas.clientWidth)
+    const small = this.canvas.clientWidth <= 360 || this.canvas.clientHeight <= 510
+    const controls = this.clean
+      ? undefined
+      : {
+          top: (small ? 37 : 56) * ratio,
+          bottom: (small ? 65 : 101) * ratio,
+        }
+    const desktop = place(w, h, this.stats.view, v, controls, a?.padding)
+    const panel = place(pw, ph, this.stats.view, v, undefined, a?.padding)
+    const pg = this.panelContext
+    if (output) {
+      // Copy only the background, before painting the figure, base, tap and captions.
+      pg.clearRect(0, 0, pw, ph)
+      if (network) {
+        const bg = usb ? this.background.getContext('2d')! : pg
+        bg.clearRect(0, 0, pw, ph)
+        const scale = Math.max(pw / w, ph / h)
+        bg.drawImage(this.canvas, (pw - w * scale) / 2, (ph - h * scale) / 2, w * scale, h * scale)
+      }
+      this.panelHit = panel.bounds
+    }
+    const b = desktop.bounds
+    this.hitView = { x: b.x / w, y: b.y / h, w: b.w / w, h: b.h / h }
+    if (show && this.solo === 'both' && desktop.radius) {
+      acrylic(g, desktop.x, desktop.baseY, desktop.radius)
+      if (output) acrylic(pg, panel.x, panel.baseY, panel.radius)
+    }
     if (a && c) {
       const t = this.scene.tracker
       if (this.lastPresence === false && t.present === true) c.cue('smile', 1, 1800)
@@ -298,39 +352,41 @@ export class Stage {
         present: active || v.simulation ? true : t.present,
       })
       if (show) {
-        const res = Math.min(1, (1.18 * w) / aw, (1.18 * h) / ah)
-        const width = Math.ceil(aw * res),
-          height = Math.ceil(ah * res)
+        // Keep a stable target between network frames. Upper body needs real detail at 320 × 480.
+        const height = Math.min(
+          2048,
+          Math.max(
+            1,
+            Math.min(b.h, Math.ceil(1.55 * h)),
+            native || this.remote.usb ? Math.min(panel.bounds.h, ph * 2) : 0,
+          ),
+        )
+        const width = Math.round((height * 2) / 3)
         if (a.canvas.width !== width) a.canvas.width = width
         if (a.canvas.height !== height) a.canvas.height = height
         a.render(frame, dt, c.layers.native)
         readPose(c.pose, c.parameters)
-        g.save()
-        if (v.shadow && this.solo === 'both') {
-          g.shadowColor = '#3e336d3b'
-          g.shadowBlur = Math.min(w / 34, 26)
-          g.shadowOffsetY = h * 0.009
-        }
-        const tone = this.scene.tone()
-        if (tone !== 'none') g.filter = tone
-        g.drawImage(a.canvas, left, top, aw, ah)
-        g.restore()
+        this.figure(g, a.canvas, desktop)
+        if (output) this.figure(pg, a.canvas, panel)
       }
     }
     if (this.solo === 'both') {
-      if (this.tap) {
-        const f = clamp((now - this.tap.t) / 530, 0, 1)
-        if (f >= 1) this.tap = undefined
-        else {
-          g.save()
-          g.globalAlpha = 1 - f
-          g.strokeStyle = '#fff'
-          g.lineWidth = 2
-          g.beginPath()
-          g.arc(this.tap.x * w, this.tap.y * h, w * (0.02 + 0.08 * f), 0, Math.PI * 2)
-          g.stroke()
-          g.restore()
-        }
+      this.tap = this.ripple(g, this.tap, now)
+      if (output) {
+        this.panelTap = this.ripple(pg, this.panelTap, now)
+        if (v.subtitles)
+          this.panelCaptions.draw(
+            pg,
+            this.caption,
+            pw,
+            ph,
+            v.mode === 'dusk',
+            1,
+            now,
+            this.speaker.cue,
+            this.speaker.failed,
+            { width: pw, height: ph, standalone: true },
+          )
       }
       if (v.subtitles)
         this.captions.draw(
@@ -339,10 +395,13 @@ export class Stage {
           w,
           h,
           v.mode === 'dusk',
-          w / Math.max(1, this.canvas.clientWidth),
+          ratio,
           now,
           this.speaker.cue,
           this.speaker.failed,
+          this.clean
+            ? { width: this.canvas.clientWidth, height: this.canvas.clientHeight, standalone: true }
+            : undefined,
         )
       if (this.debug) {
         g.save()
@@ -356,14 +415,49 @@ export class Stage {
       }
     }
     this.canvas.toggleAttribute('data-caption', !!this.caption && v.subtitles && this.solo === 'both')
+    if (usb) this.remote.foreground(pg, now, v.cal, v.cal.level === 3 ? this.scene.tracker.viewer : undefined)
+    if (network && usb) {
+      pg.save()
+      pg.globalCompositeOperation = 'destination-over'
+      pg.drawImage(this.background, 0, 0)
+      pg.restore()
+    }
     this.remote.present(
-      this.canvas,
+      native ? this.panel : this.canvas,
       now,
       c?.pose || neutral(),
       c?.state || 'idle',
       c?.layers.gestures ? c.actions : [],
       c?.layers.native ? a?.activeExpression : undefined,
     )
+  }
+  private figure(g: CanvasRenderingContext2D, source: HTMLCanvasElement, layout: ReturnType<typeof place>) {
+    g.save()
+    if (this.v.shadow && this.solo === 'both') {
+      g.shadowColor = '#3e336d3b'
+      g.shadowBlur = Math.min(g.canvas.width / 34, 26)
+      g.shadowOffsetY = g.canvas.height * 0.009
+    }
+    const tone = this.scene.tone()
+    if (tone !== 'none') g.filter = tone
+    const { x, y, w, h } = layout.bounds
+    g.drawImage(source, x, y, w, h)
+    g.restore()
+  }
+  private ripple(g: CanvasRenderingContext2D, tap: Stage['tap'], now: number) {
+    if (!tap) return
+    const f = clamp((now - tap.t) / 530, 0, 1)
+    if (f >= 1) return
+    const { width, height } = g.canvas
+    g.save()
+    g.globalAlpha = 1 - f
+    g.strokeStyle = '#fff'
+    g.lineWidth = 2
+    g.beginPath()
+    g.arc(tap.x * width, tap.y * height, width * (0.02 + 0.08 * f), 0, Math.PI * 2)
+    g.stroke()
+    g.restore()
+    return tap
   }
   capture() {
     this.canvas.toBlob(blob => {

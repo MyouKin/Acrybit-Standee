@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>微雪 3.5″ 调试原型 · Acrybit</title>
+  <link rel="stylesheet" href="./src/prototype.css">
+  <script defer src="./src/prototype.js"></script>
+</head>
+<body>
+  <header>
+    <div class="brand"><img src="./src/brand.svg" width="34" height="34" alt="">Acrybit</div>
+    <a id="mini" href="./index.html" hidden>返回 Mini 4.39″ 定制设计 ↗</a>
+  </header>
+  <main>
+    <section class="stage" aria-label="原型外观">
+      <div class="toolbar">
+        <div class="options" role="group" aria-label="查看方向">
+          <button data-face="front" aria-pressed="true">正面</button>
+          <button data-face="back" aria-pressed="false">背面</button>
+          <button data-face="bottom" aria-pressed="false">底部</button>
+        </div>
+        <label><input id="guides" type="checkbox" checked>标尺寸</label>
+      </div>
+      <div class="viewport" id="viewport">
+        <div class="sheet" id="sheet">
+          <button id="device" aria-label="点击切换至背面">
+            <span id="front">
+              <span class="glass"></span>
+              <canvas id="display" width="320" height="480" aria-label="320 × 480 像素竖屏示意"></canvas>
+            </span>
+            <svg id="back" viewBox="0 0 63.67 95.11" aria-hidden="true" hidden>
+              <defs>
+                <linearGradient id="shell" x2=".9" y2=".5">
+                  <stop stop-color="#404048"/><stop offset=".3" stop-color="#26262e"/>
+                  <stop offset="1" stop-color="#1d1d23"/>
+                </linearGradient>
+                <radialGradient id="foot" cx=".32" cy=".3" r=".7">
+                  <stop stop-color="#555561"/><stop offset="1" stop-color="#252529"/>
+                </radialGradient>
+                <radialGradient id="lens">
+                  <stop stop-color="#4f5067"/><stop offset=".28" stop-color="#26233b"/>
+                  <stop offset=".42" stop-color="#121228"/><stop offset=".5" stop-color="#272432"/>
+                  <stop offset=".72" stop-color="#11111b"/><stop offset="1" stop-color="#282734"/>
+                </radialGradient>
+                <g id="pad">
+                  <circle r="4.2" fill="#111118" stroke="#45454d" stroke-width=".28"/>
+                  <circle r="3.4" fill="url(#foot)"/>
+                </g>
+                <pattern id="pins" width="2.54" height="2.54" patternUnits="userSpaceOnUse">
+                  <rect width="2.54" height="2.54" fill="#50535c"/>
+                  <rect x=".7" y=".7" width="1.14" height="1.14" fill="#121219" stroke="#383a42" stroke-width=".3"/>
+                </pattern>
+              </defs>
+              <rect width="63.67" height="95.11" rx="7.3" fill="url(#shell)"/>
+              <g transform="translate(0 95.11) rotate(-90)">
+                <rect x="5.955" y="2.085" width="83.2" height="59.5" rx="2.5" fill="url(#shell)" stroke="#4e4d55" stroke-width=".4"/>
+                <use href="#pad" x="11.56" y="7.59"/><use href="#pad" x="83.56" y="7.59"/>
+                <use href="#pad" x="11.56" y="56.09"/><use href="#pad" x="83.56" y="56.09"/>
+                <rect x="26" y="52" width="43.11" height="6.4" rx=".7" fill="#101016"/>
+                <rect transform="translate(27.235 52.66)" width="40.64" height="5.08" fill="url(#pins)"/>
+                <g transform="translate(17.1 11.4)" font-family="Arial,sans-serif" font-weight="600" font-size="2" text-anchor="middle" fill="#fff">
+                  <rect width="60.91" height="38.5" rx=".8"/>
+                  <rect x=".8" y=".8" width="8.2" height="5" rx=".5" fill="#e43a2e"/>
+                  <rect x="9.5" y=".8" width="6.8" height="5" rx=".5" fill="#58585a"/>
+                  <rect x="16.8" y=".8" width="9.1" height="5" rx=".5" fill="#f1a126"/>
+                  <text x="4.9" y="4">PWR</text><text x="12.9" y="4">RST</text><text x="21.35" y="4">BOOT</text>
+                  <rect x=".8" y="6.3" width="12" height="7.5" rx=".5" fill="#9f4696"/>
+                  <rect x="13.3" y="6.3" width="12.6" height="7.5" rx=".5" fill="#e43a2e"/>
+                  <text x="6.8" y="10.8">ES8311</text><text x="19.6" y="10.8">PMIC</text>
+                  <rect x="26.4" y=".8" width="10" height="8.6" rx=".5" fill="#82af29"/>
+                  <rect x="36.9" y=".8" width="10" height="8.6" rx=".5" fill="#e87726"/>
+                  <rect x="47.4" y=".8" width="12.7" height="8.6" rx=".5" fill="#1ca856"/>
+                  <text x="31.4" y="5.8">Wi-Fi</text><text x="41.9" y="5.8">SPK</text><text x="53.7" y="5.8">TF</text>
+                  <text x="43" y="12.1" fill="#465f9e">ESP32-P4 · TOUCH LCD</text>
+                  <rect x=".8" y="14.3" width="8.2" height="7.5" rx=".5" fill="#d42b2f"/>
+                  <rect x=".8" y="22.3" width="8.2" height="7.5" rx=".5" fill="#d42b2f"/>
+                  <text x="4.9" y="18.8">USB-C</text><text x="4.9" y="26.8">UART</text>
+                  <rect x="9.5" y="14.3" width="16.4" height="7.5" rx=".5" fill="#e43a2e"/>
+                  <rect x="9.5" y="22.3" width="16.4" height="7.5" rx=".5" fill="#149d51"/>
+                  <text x="17.7" y="18.8">ESP32-C6</text><text x="17.7" y="26.8">MIPI-CSI</text>
+                  <rect x="26.4" y="13.2" width="8.1" height="16.6" rx="4" fill="#607abb"/>
+                  <text x="30.45" y="28.2" font-size="1.6">OV5647</text>
+                  <rect x="35" y="14.3" width="25.1" height="7.5" rx=".5" fill="#506aad"/>
+                  <text x="47.55" y="18.9" font-size="2.6">320 × 480</text>
+                  <rect x="35" y="22.3" width="8.2" height="7.5" rx=".5" fill="#169453"/>
+                  <rect x="43.7" y="22.3" width="16.4" height="7.5" rx=".5" fill="#b51055"/>
+                  <text x="39.1" y="26.8">32M</text><text x="51.9" y="26.8">ESP32-P4</text>
+                  <path d="M.8 30.3h7v7.4h-7z" fill="#255ea4"/><path d="M8.3 30.3h51.8v7.4H8.3z" fill="#7a9f2f"/>
+                  <text x="4.3" y="34.8">MIC</text><text x="33.8" y="34.8" letter-spacing=".65">GPIO</text>
+                </g>
+                <circle cx="47.555" cy="31.835" r="3.8" fill="url(#lens)" stroke="#11111a" stroke-width=".35"/>
+                <circle cx="46.9" cy="31.3" r=".42" fill="#b3c8ff" opacity=".6"/>
+              </g>
+            </svg>
+            <svg id="bottom" viewBox="0 0 63.67 14.1" aria-hidden="true" hidden>
+              <defs>
+                <linearGradient id="edge">
+                  <stop stop-color="#1d1d23"/><stop offset=".05" stop-color="#414149"/>
+                  <stop offset=".12" stop-color="#282830"/><stop offset=".93" stop-color="#22222a"/>
+                  <stop offset=".97" stop-color="#383840"/><stop offset="1" stop-color="#141416"/>
+                </linearGradient>
+                <g id="port">
+                  <rect width="9.3" height="3.9" x="-4.65" y="-1.95" rx="1.8" fill="#101014" stroke="#48484f" stroke-width=".2"/>
+                  <rect width="8.5" height="3.12" x="-4.25" y="-1.56" rx="1.4" fill="#0b0b11" stroke="#95959b" stroke-width=".15"/>
+                  <rect width="6" height=".7" x="-3" y="-.35" rx=".3" fill="#34353b"/>
+                </g>
+              </defs>
+              <rect x="2.085" y="3" width="59.5" height="10.5" rx=".9" fill="url(#edge)"/>
+              <rect width="63.67" height="5.4" rx=".7" fill="url(#edge)"/>
+              <path d="M1 .4H62.67" stroke="#5b5b62" stroke-width=".22"/>
+              <path d="M4 5.45H59.67" stroke="#16161c" stroke-width=".22"/>
+              <circle cx="13.3" cy="9" r=".85" fill="#121217"/><circle cx="50.37" cy="9" r=".85" fill="#121217"/>
+              <use href="#port" x="24.85" y="9.4"/><use href="#port" x="38.82" y="9.4"/>
+              <path d="M3.7 13.5h7.8v.6H3.7zM52.2 13.5H60v.6h-7.8z" fill="#33333c"/>
+            </svg>
+          </button>
+          <span class="width guide"><b>63.67</b></span>
+          <span class="height guide"><b id="height">95.11</b></span>
+        </div>
+      </div>
+      <div class="caption"><span id="hint">点击机身翻面</span><span>单位 mm</span></div>
+    </section>
+    <section class="spec">
+      <div class="eyebrow">WAVESHARE &nbsp; / &nbsp; 33360 <span>带电池</span></div>
+      <h1>微雪 3.5″ 调试原型</h1>
+      <p class="model">ESP32-P4-WIFI6-Touch-LCD-3.5</p>
+      <dl>
+        <div><dt>整机正面</dt><dd>63.67 × 95.11 mm</dd></div>
+        <div><dt>有效显示区</dt><dd>48.96 × 73.44 mm</dd></div>
+        <div><dt>IPS 触摸屏</dt><dd>320 × 480 <small>约 166 ppi</small></dd></div>
+        <div><dt>主控与无线</dt><dd>ESP32-P4 + ESP32-C6</dd></div>
+        <div><dt>显示与触摸</dt><dd>ST7796 SPI · FT6336</dd></div>
+      </dl>
+      <h2>查看比例</h2>
+      <div class="options" role="group" aria-label="查看比例">
+        <button data-mode="fit" aria-pressed="true">适合窗口</button>
+        <button data-mode="actual" aria-pressed="false">实物 1:1</button>
+        <button data-mode="pixel" aria-pressed="false">原始像素</button>
+      </div>
+      <p id="scaleNote" aria-live="polite"></p>
+      <div id="calibration" hidden>
+        <div class="ruler"><div id="reference"><span id="distance"></span></div></div>
+        <input type="range" min="1" max="16" step=".01" id="scale" aria-label="调整标尺长度">
+        <div class="controls"><button id="reset">恢复默认</button><button id="save">确认校准</button></div>
+      </div>
+      <div class="annotation" aria-live="polite">
+        <h2 id="label"></h2>
+        <p id="detail"></p>
+        <p id="fallback" hidden>未找到本机立绘，已显示测试图。</p>
+      </div>
+      <footer>
+        <a href="https://docs.waveshare.net/ESP32-P4-WIFI6-Touch-LCD-3.5/" target="_blank" rel="noopener">微雪文档 ↗</a>
+        <a href="https://docs.waveshare.net/assets/images/ESP32-P4-WIFI6-Touch-LCD-3.5-board-size-943a8a0eb5313498d35fac41fb99ae78.webp" target="_blank" rel="noopener">官方尺寸图 ↗</a>
+        <a href="https://www.waveshare.net/shop/ESP32-P4-WIFI6-Touch-LCD-3.5.htm" target="_blank" rel="noopener">商品页 ↗</a>
+      </footer>
+    </section>
+  </main>
+</body>
+</html>

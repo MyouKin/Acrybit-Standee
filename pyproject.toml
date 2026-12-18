@@ -13,6 +13,7 @@ dependencies = [
   "numpy>=2.2,<2.5",
   "opencv-python-headless>=4.12,<5",
   "pillow>=12.1,<13",
+  "pyserial>=3.5,<4",
 ]
 
 [dependency-groups]

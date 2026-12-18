@@ -3,8 +3,9 @@ import math
 import pytest
 from pydantic import ValidationError
 
-from backend.behavior.intents import procedural, reaction
+from backend.behavior.intents import procedural, reaction, requests_nod
 from backend.behavior.motion import Catalog, Motion, motion3, retime, validate
+from backend.llm.providers import HTTPProvider
 
 
 def clip(target="Tilt", middle=7, end=0, t=400, duration=1100, mode="additive"):
@@ -133,3 +134,50 @@ def test_absent_dof(catalog):
         procedural("举起手臂", catalog)
     with pytest.raises(ValueError, match="映射"):
         procedural("歪头", Catalog(parameters=[]))
+
+
+@pytest.mark.parametrize("prompt", ["轻轻点头", "点了点头", "特别轻地点两下头", "please nod", "うなずいて"])
+def test_nod_template(prompt, catalog):
+    assert requests_nod(prompt)
+    assert procedural(prompt, catalog).dips_below_neutral(catalog.nod_axis())
+
+
+@pytest.mark.parametrize(
+    "prompt", ["别点头，只眨眼", "摇头而不是点头", "有点头晕", "nodules", "don't nod", "うなずかないで"]
+)
+def test_no_nod_constraint(prompt):
+    assert not requests_nod(prompt)
+    assert reaction(prompt).behavior[0].gesture != "nod"
+
+
+@pytest.mark.parametrize("bad", [clip("Turn"), clip("Tilt", 0), clip("Tilt", 6)])
+def test_workshop_retries_wrong_axis_or_direction(client, catalog, monkeypatch, bad):
+    calls = []
+    correct = clip("Tilt", -5)
+    correct.curves.extend(clip("Smile", 0.5).curves)
+
+    async def stream(self, messages, *, structured):
+        assert structured
+        calls.append(messages[-1]["content"])
+        yield (bad if len(calls) == 1 else correct).model_dump_json()
+
+    monkeypatch.setattr(HTTPProvider, "stream", stream)
+    client.put("/api/settings", json={"selected": "acry", "llm": {"provider": "local", "model": "test"}})
+    prompt = "温柔地朝我点一下头，随后露出微笑，再缓缓回到原来的姿势。"
+    result = client.post("/api/motion", json={"catalog": catalog.model_dump(), "prompt": prompt}).json()
+    assert result["source"] == "model" and result["attempts"] == len(calls) == 2
+    assert "Tilt" in calls[-1] and "head.pitch" in calls[-1]
+    assert result["motion"] == correct.model_dump()
+
+
+def test_nod_uses_mapped_neutral_and_writable_travel(catalog):
+    head, body = catalog.parameters[:2]
+    body.semantic = "body.pitch"
+    assert catalog.nod_axis() is head
+    head.writable = False
+    assert catalog.nod_axis() is body
+    assert clip("Turn", 2, end=5, mode="absolute").dips_below_neutral(body)
+    assert not clip("Turn", 2).dips_below_neutral(body)
+    body.min = body.default
+    with pytest.raises(ValueError, match="俯仰"):
+        catalog.nod_axis()

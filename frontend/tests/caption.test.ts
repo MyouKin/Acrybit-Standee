@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { restoreVisuals, visuals } from '../src/compositor/scene'
 import { neutral, readPose } from '../src/motion/pose'
-import { paginate, displayText } from '../src/compositor/subtitle'
+import { Captions, paginate, displayText } from '../src/compositor/subtitle'
 
 test('captions paginate CJK, emoji and punctuation without dropping words', () => {
   const text = '第一页有一句很长很长的话，会自动换行。接着呢？\nもう一度、一緒に！你说呢？🌸🌱'.repeat(12)
@@ -17,6 +17,90 @@ test('captions paginate CJK, emoji and punctuation without dropping words', () =
   assert.deepEqual(
     paginate(' \n\n', s => s.length, 20),
     [],
+  )
+})
+
+test('two-line pages keep punctuation and joined emoji with their words', () => {
+  const text = '“今天会不会下雨呢？”清晨的第一条小路。\r\n🌸天气晴朗，我们去公园散步吧！👨‍👩‍👧‍👦'
+  const lines = paginate(text, t => Array.from(t).length, 9, 2)
+  assert.ok(lines.length >= 3)
+  assert.ok(lines.every(page => page.lines.length <= 2))
+  const all = lines.flatMap(page => page.lines)
+  assert.equal(all.join(''), text.replaceAll('\r\n', ''))
+  assert.ok(all.every(line => !/^[，。！？”]/u.test(line)))
+  assert.ok(all.some(line => line.includes('👨‍👩‍👧‍👦')))
+  const pair = ['今天是个好天气我希望能与你分享', '秘密。']
+  assert.deepEqual(paginate(pair.join('\n'), t => t.length, 17, 2)[0].lines, pair)
+})
+
+function captionCanvas() {
+  const rects: { x: number; y: number; w: number; h: number }[] = []
+  const lines: { text: string; x: number; y: number }[] = []
+  const ctx = {
+    save() {},
+    restore() {},
+    beginPath() {},
+    fill() {},
+    stroke() {},
+    roundRect(x: number, y: number, w: number, h: number) {
+      rects.push({ x, y, w, h })
+    },
+    measureText(text: string) {
+      const size = Number(ctx.font.match(/(\d+)px/)?.[1])
+      return { width: size * Array.from(text).length }
+    },
+    fillText(text: string, x: number, y: number) {
+      lines.push({ text, x, y })
+    },
+  } as CanvasRenderingContext2D
+  return { ctx, rects, lines }
+}
+
+test('the 320×480 panel renders legible captions below the portrait without reserving desktop controls', () => {
+  const target = { width: 320, height: 480, standalone: true }
+  const text = '星星在月亮的旁边，今晚的天空一定会很漂亮。'
+  for (const scale of [1, 2]) {
+    const { ctx, rects, lines } = captionCanvas()
+    new Captions().draw(ctx, text, 320 * scale, 480 * scale, false, 1, 0, undefined, false, target)
+    assert.ok(ctx.font.startsWith('600 ' + 16 * scale + 'px'))
+    assert.equal(lines.length, 2)
+    assert.equal(lines.map(l => l.text).join(''), text)
+    assert.ok(lines[0].text.endsWith('，'))
+    const { x, y, w, h } = rects[0]
+    assert.ok(x >= 9 * scale && x + w <= 311 * scale)
+    assert.ok(y >= 414 * scale && h <= 54 * scale)
+    assert.equal(y + h, 468 * scale)
+    for (const line of lines) {
+      assert.equal(line.x, 160 * scale)
+      assert.ok(line.y > y && line.y < y + h)
+      assert.ok(ctx.measureText(line.text).width <= w - 24 * scale)
+    }
+  }
+  const { ctx, rects } = captionCanvas()
+  new Captions().draw(ctx, text, 320, 480, false, 1, 0)
+  assert.ok(rects[0].y + rects[0].h <= 420)
+})
+
+test('a spoken cue paginates with the audio clock and falls back to text after failure', () => {
+  const { ctx, lines } = captionCanvas()
+  const captions = new Captions()
+  const text = '开始' + '星'.repeat(65) + '结束'
+  for (const fraction of [0, 0.99]) {
+    lines.length = 0
+    captions.draw(ctx, '文字回复', 320, 480, true, 1, 0, { text, fraction })
+    assert.ok(lines.length <= 2)
+    assert.ok(
+      lines
+        .map(line => line.text)
+        .join('')
+        .includes(fraction ? '结束' : '开始'),
+    )
+  }
+  lines.length = 0
+  captions.draw(ctx, '文字回复', 320, 480, true, 1, 0, undefined, true)
+  assert.deepEqual(
+    lines.map(line => line.text),
+    ['文字回复'],
   )
 })
 

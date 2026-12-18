@@ -9,7 +9,7 @@ from collections.abc import AsyncIterator
 import httpx
 from pydantic import Field
 
-from backend.behavior.intents import mock_reply, procedural, reaction
+from backend.behavior.intents import mock_reply, procedural, reaction, requests_nod
 from backend.behavior.motion import Catalog, Motion, Reaction, Workshop, retime, validate
 from backend.config import Preferences, Profile, Schema
 from backend.llm.local import LocalEngine
@@ -291,8 +291,15 @@ class Dialogue:
     async def generate(self, req: Workshop):
         cfg = self.store.preferences()
         method = "offline"
+        nod = req.catalog.nod_axis() if requests_nod(req.prompt) else None
         if cfg.llm.provider != "mock":
             model = self.provider(cfg)
+            requirement = ""
+            if nod:
+                requirement = (
+                    f"点头必须用 {nod.id}（{nod.semantic}）向下再回正，"
+                    f"中间至少一个负偏移，可参考 {(nod.min - nod.default) * 0.3:g}。"
+                )
             inputs = [
                 {
                     "role": "system",
@@ -303,6 +310,9 @@ class Dialogue:
                         '{"t_ms":1500,"value":0}]}]}。仅用下列真实参数 [ID,最小,最大,默认,当前,语义]。'
                         "只需1至3条曲线，3至5个关键帧，持续800至4000毫秒，时间严格递增。value 是相对默认值的偏移，"
                         "加上默认值不能越界。首末时间必须为0和总时长且值均为0。每秒变化不超过整个范围的3倍。"
+                        "head.roll 歪头，head.yaw 转头与 gaze.x 视线均向屏幕左为负、右为正，"
+                        "head.pitch 俯仰与 gaze.y 视线均向下为负、向上为正。"
+                        f"{requirement}"
                         '没有必要的自由度就返回 {"unsupported":true}。\n'
                         + compact(controls(req.catalog, min(180, cfg.llm.context // 75)))
                     ),
@@ -321,6 +331,8 @@ class Dialogue:
                         break
                     motion = Motion.model_validate(doc)
                     checked = retime(motion, req.catalog, req.strength, req.tempo)
+                    if nod and not checked.dips_below_neutral(nod):
+                        raise ValueError(requirement)
                     return {"source": "model", "attempts": attempt + 1, "motion": checked, "base": motion}
                 except ValueError as err:
                     inputs.extend(

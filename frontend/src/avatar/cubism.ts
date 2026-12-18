@@ -64,6 +64,7 @@ export class Live2D implements Avatar {
   private textures: WebGLTexture[] = []
   private areas: { Id: string; Name: string }[] = []
   private view = { x: 0, y: 0, w: 1, h: 1 }
+  padding = { top: 0, bottom: 0 }
   private size = ''
   private expressionTime = 0
   private foundation = new Float32Array(0)
@@ -238,6 +239,8 @@ export class Live2D implements Avatar {
       ymin = ymax - model.getCanvasHeight()
     }
     this.view = { x: (xmin + xmax) / 2, y: (ymin + ymax) / 2, w: xmax - xmin, h: ymax - ymin }
+    const margin = (0.975 * Math.max(0, 1 - (2 * this.view.h) / (3 * this.view.w))) / 2
+    this.padding = { top: margin, bottom: margin }
   }
   hit(x: number, y: number) {
     const px = (x * 2 - 1 - this.matrix.getArray()[12]) / this.matrix.getArray()[0]

@@ -17,11 +17,12 @@ import {
   ScanLine,
 } from '@lucide/vue'
 import type { Background } from '../compositor/scene'
-import { calibration, type Intrinsics } from '../calibration/geometry'
+import { calibration, prototypeGeometry, type Intrinsics } from '../calibration/geometry'
 import { desk, desktop } from '../app/desk'
 import { api, saveBlob } from '../network/api'
 import { photograph, printBoard } from '../calibration/board'
 import Range from './Range.vue'
+import FramingSwitch from './FramingSwitch.vue'
 import CameraOptions from './CameraOptions.vue'
 const d = desk(),
   { v, ui, guard } = d
@@ -218,6 +219,7 @@ onBeforeUnmount(() => {
     </button>
   </div>
   <template v-if="section === '立牌'">
+    <FramingSwitch />
     <Range label="人物大小" :min="0.45" :max="2.5" v-model="v.scale" unit="×" />
     <Range label="左右位置" :min="-0.45" :max="0.45" v-model="v.offsetX" />
     <Range label="上下位置" :min="-0.45" :max="1" v-model="v.offsetY" />
@@ -238,7 +240,10 @@ onBeforeUnmount(() => {
     <label class="row">对话字幕<input type="checkbox" v-model="v.subtitles" /></label>
   </template>
   <template v-else>
-    <p class="note" v-if="['sky', 'dusk', 'color', 'clear'].includes(v.mode)">
+    <p class="note" v-if="d.stats.p4">
+      P4 的后摄在板上取景。调整几何、镜头和四角时请看实机。默认按固定观察点校正，选择第 3 档可跟随观察点。
+    </p>
+    <p class="note" v-else-if="['sky', 'dusk', 'color', 'clear'].includes(v.mode)">
       校准用于摄像头、图片和视频。可先选择网格或棋盘查看效果。
     </p>
     <label class="row"
@@ -277,17 +282,25 @@ onBeforeUnmount(() => {
     <template v-else-if="section === '几何'">
       <p class="note">第 2、3 级使用下列参考平面。屏幕中心为原点，向右和向下为正，单位为毫米。</p>
       <div class="fields">
-        <label class="field">屏幕宽度<Numeric min="10" max="2000" v-model="v.cal.screenW" /></label>
-        <label class="field">屏幕高度<Numeric min="10" max="2000" v-model="v.cal.screenH" /></label>
+        <label class="field"
+          >屏幕宽度<Numeric min="10" max="2000" step="0.01" v-model="v.cal.screenW"
+        /></label>
+        <label class="field"
+          >屏幕高度<Numeric min="10" max="2000" step="0.01" v-model="v.cal.screenH"
+        /></label>
       </div>
+      <button class="link" @click="Object.assign(v.cal, prototypeGeometry())">
+        恢复微雪 3.5″ 屏幕与后摄初值
+      </button>
+      <p class="note">OV5647 按居中估算，Z 暂用壳厚 13.5 mm，实测后可微调。</p>
       <Range label="背景深度" :min="100" :max="5000" :step="5" v-model="v.cal.depth" />
       <Range label="观察距离" :min="150" :max="2000" :step="1" v-model="v.cal.distance" />
       <Range label="观察点 X" :min="-250" :max="250" :step="1" v-model="v.cal.viewerX" />
       <Range label="观察点 Y" :min="-250" :max="250" :step="1" v-model="v.cal.viewerY" />
       <h4>后摄安装偏移</h4>
-      <Range label="水平偏移 X" :min="-250" :max="250" :step="1" v-model="v.cal.offsetX" />
-      <Range label="垂直偏移 Y" :min="-250" :max="250" :step="1" v-model="v.cal.offsetY" />
-      <Range label="向后偏移 Z" :min="-100" :max="90" :step="1" v-model="v.cal.offsetZ" />
+      <Range label="水平偏移 X" :min="-250" :max="250" :step="0.1" v-model="v.cal.offsetX" />
+      <Range label="垂直偏移 Y" :min="-250" :max="250" :step="0.1" v-model="v.cal.offsetY" />
+      <Range label="向后偏移 Z" :min="-100" :max="90" :step="0.1" v-model="v.cal.offsetZ" />
     </template>
     <template v-else>
       <Range

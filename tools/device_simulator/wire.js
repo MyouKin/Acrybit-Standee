@@ -1,4 +1,4 @@
-// Acrybit v1 byte layout. Shared by the encoder worker and the standalone QEMU frame exporter.
+// Acrybit v1 byte layout. Shared by the encoder worker and the standalone frame exporter.
 export const HEADER = 28
 export function pack(bytes, display, seq, timestamp) {
   const buffer = new ArrayBuffer(HEADER + bytes.byteLength)

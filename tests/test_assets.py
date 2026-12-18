@@ -6,6 +6,7 @@ import zipfile
 import pytest
 from PIL import Image
 
+from backend.protocol.frames import Display
 from tools.embedded_export.export import export
 from tools.embedded_export.manifest import encode_rgba
 from tools.embedded_export.receive import controls
@@ -39,9 +40,11 @@ def report(tmp_path, catalog):
 def test_baked_manifest_and_hashes(tmp_path, report):
     dest = tmp_path / "test"
     info = export(report, dest, mode="planes")
-    assert info["profile"] == "s3"
+    assert info["profile"] == "p4"
+    assert info["board"] == "ESP32-P4-WIFI6-Touch-LCD-3.5" and info["sku"] == "33360"
+    assert info["display"] == Display().model_dump()
     doc = json.loads((dest / "acrybit.json").read_text())
-    assert [x["size"] for x in doc["files"]] == [240 * 320, 240 * 320 * 2]
+    assert [x["size"] for x in doc["files"]] == [320 * 480, 320 * 480 * 2]
     assert doc["version"] == 1 and doc["parameter_map"][0]["pose"] == "head.pitch"
     assert all(r["id"] != "OutfitToggle" for r in doc["parameter_map"])
     for item in doc["files"]:
@@ -49,6 +52,13 @@ def test_baked_manifest_and_hashes(tmp_path, report):
     assert not (dest / "persona.md").exists()
     with pytest.raises(ValueError):
         export(report, dest, mode="planes")
+
+
+@pytest.mark.parametrize(("profile", "geometry"), [("s3", (240, 320, 10)), ("p43", (480, 800, 24))])
+def test_legacy_profiles_are_explicit(tmp_path, report, profile, geometry):
+    info = export(report, tmp_path / profile, profile=profile)
+    assert "board" not in info
+    assert tuple(info["display"][k] for k in ("width", "height", "fps")) == geometry
 
 
 def test_external_p4_files_are_not_moc3_conversion(tmp_path, report):
