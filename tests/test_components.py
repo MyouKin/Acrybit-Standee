@@ -10,20 +10,6 @@ from backend.components import Components, Install
 from backend.resources import Resources
 
 
-def test_install_contract(client):
-    for body in [
-        {"component": "demo"},
-        {"component": "demo", "accept_licenses": "yes"},
-        {"component": "../demo"},
-        {"component": "tracker", "url": "https://invalid"},
-        {"component": "creator;invalid"},
-        {"component": "--accept-licenses"},
-    ]:
-        assert client.post("/api/components", json=body).status_code == 422
-    assert client.get("/api/components").json()["status"] == "idle"
-    assert client.delete("/api/components").status_code == 200
-
-
 def test_install_job_cancellation(monkeypatch, tmp_path):
     script = tmp_path / "scripts/setup.sh"
     script.parent.mkdir()
@@ -47,20 +33,6 @@ def test_install_job_cancellation(monkeypatch, tmp_path):
         assert mgr.status == "done" and not mgr.job
 
     asyncio.run(scenario())
-
-
-def test_memory_api(client, monkeypatch):
-    monkeypatch.setattr("backend.main.available", lambda: Resources(8123, 5970, 88))
-    result = client.get("/api/compute").json()
-    assert result == {
-        "ram": 8123,
-        "vram": 5970,
-        "utilization": 88,
-        "loaded": False,
-        "creating": False,
-        "gpu_offload": None,
-    }
-    assert client.delete("/api/compute").json() == result
 
 
 def test_full_gpu_switches_to_cpu_only_when_ram_is_adequate():

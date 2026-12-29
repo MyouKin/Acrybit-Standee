@@ -47,14 +47,14 @@ prepare_runtime(){
   fi
   lock="$(sha256sum frontend/package{,-lock}.json)"
   if [[ ! -x frontend/node_modules/.bin/vite || ! -f .local/node.stamp || "$(cat .local/node.stamp)" != "$lock" ]];then
-    (cd frontend && npm ci --no-fund --no-audit)
+    (cd frontend && npm ci --ignore-scripts --no-fund --no-audit)
     echo "$lock" > .local/node.stamp
   fi
-  if [[ ! -x frontend/node_modules/electron/dist/electron ]];then
+  if [[ "${1:-desktop}" == desktop && ! -x frontend/node_modules/electron/dist/electron ]];then
     (cd frontend && node node_modules/electron/install.js)
   fi
   local entry=frontend/dist/index.html
-  if [[ ! -f $entry || .local/node.stamp -nt $entry || .local/sdk/source.json -nt $entry || tools/device_simulator/waveshare.json -nt $entry || -n "$(find frontend/{src,public,scripts,index.html,review.html,vite.config.ts} -type f -newer "$entry" -print -quit 2>/dev/null)" ]];then
+  if [[ ! -f $entry || .local/node.stamp -nt $entry || .local/sdk/source.json -nt $entry || tools/device_simulator/waveshare.json -nt $entry || configs/vision.json -nt $entry || configs/cubism.json -nt $entry || THIRD_PARTY_NOTICES.md -nt $entry || characters/acry/behavior.json -nt $entry || -n "$(find frontend/{src,public,scripts,index.html,review.html,studio.html,vite.config.ts} -type f -newer "$entry" -print -quit 2>/dev/null)" ]];then
     (cd frontend && npm run build)
   fi
 }

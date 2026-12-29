@@ -36,11 +36,9 @@ def install(parts):
                     compressed.extract(item, work / "sensevoice", filter="data")
             publish(work / "sensevoice", target / "sensevoice")
     if "face" in parts:
-        download(
-            "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task",
-            "face_landmarker.task",
-            "64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff",
-        )
+        files = json.loads((ROOT / "configs/vision.json").read_text(encoding="utf-8"))
+        for item in files.values():
+            download(item["url"], item["file"], item["sha256"])
     for size in ["tiny", "small"]:
         if size in parts:
             fetch(target, {"whisper-" + size: json.loads((ROOT / "configs/whisper.json").read_text())[size]})

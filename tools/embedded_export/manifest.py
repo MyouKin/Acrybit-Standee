@@ -20,11 +20,7 @@ KIT = json.loads(
     (Path(__file__).resolve().parents[1] / "device_simulator/waveshare.json").read_text(encoding="utf-8")
 )
 DEFAULT_PROFILE = "p4"
-PROFILES = {
-    DEFAULT_PROFILE: Display.model_validate(KIT["display"]),
-    "s3": Display(width=240, height=320, fps=10),
-    "p43": Display(width=480, height=800, fps=24),
-}
+PROFILES = {DEFAULT_PROFILE: Display.model_validate(KIT["display"])}
 # Names of optional controls in the pose protocol, not model-specific IDs.
 POSE_MAP = {
     "eyes.left_smile": "eyes.smile",
@@ -89,9 +85,10 @@ def device_info(report: dict, cat: Catalog, profile: str, fps: int | None = None
         "version": VERSION,
         "model": report["model"],
         "profile": profile,
-        **({"board": KIT["part"], "sku": KIT["sku"]} if profile == DEFAULT_PROFILE else {}),
+        "board": KIT["part"],
+        "sku": KIT["sku"],
         "display": display,
-        "pose_hz": 20,
+        "pose_hz": 30,
         "parameter_map": mapping,
         "source_motions": cat.motions,
         "source_expressions": cat.expressions,
@@ -145,7 +142,7 @@ def bake_planes(root: Path, review: Path, report: dict, info: dict):
 
 
 def copy_converted(root: Path, source: Path, info: dict):
-    if info["profile"] not in ("p4", "p43"):
+    if info["profile"] != DEFAULT_PROFILE:
         raise ValueError("外部 .l2d 仅可用于 P4 档")
     models = [p for p in source.glob("*.l2d") if p.is_file()]
     if len(models) != 1 or not re.fullmatch(r"[A-Za-z0-9_-]{1,63}", models[0].stem):

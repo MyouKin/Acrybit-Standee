@@ -108,7 +108,6 @@ ctx.fillStyle = background
 ctx.fillRect(0, 0, 320, 480)
 const art = new Image()
 art.onload = () => {
-  $('mini').hidden = false
   const factor = Math.min(display.width / art.width, display.height / art.height)
   const w = Math.round(art.width * factor)
   const h = Math.round(art.height * factor)

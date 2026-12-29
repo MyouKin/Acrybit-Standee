@@ -1,3 +1,5 @@
+import { CameraSampler } from './sampler'
+import { Freshness } from './freshness'
 import type { Calibration, Viewer } from '../calibration/geometry'
 import { clamp, lerp } from '../motion/pose'
 
@@ -13,57 +15,40 @@ export type Observation = {
 }
 export type Orientation = { angle: number; mirror: boolean; flip: boolean }
 export class FaceTracker {
-  private worker?: Worker
-  private busy = true
-  private last = 0
+  private sampler = new CameraSampler(480, 50)
   private found = 0
+  private age = new Freshness()
   target?: Observation
   present: boolean | null = null
   viewer?: Viewer
   gaze = { x: 0, y: 0 }
-  start(onError: (message: string) => void) {
+  start(onError: (message: string) => void, model?: ArrayBuffer) {
     this.stop()
-    const worker = (this.worker = new Worker(new URL('./face.worker.ts', import.meta.url), {
-      type: 'module',
-    }))
-    worker.onmessage = ({ data }) => {
-      if (this.worker !== worker) return
-      this.busy = false
-      if (data.error) {
-        console.warn(data.error)
+    const worker = new Worker(new URL('./face.worker.ts', import.meta.url), { type: 'module' })
+    this.sampler.start<Observation>(
+      worker,
+      model,
+      (data, now) => {
+        if (data.present) {
+          this.target = data
+          this.found = now
+          this.age.observe(now)
+          this.present = true
+        } else if (now - this.found > 1200) this.present = false
+      },
+      reason => {
+        console.warn(reason)
         this.stop()
         onError('追踪组件初始化失败，已释放前摄')
-        return
-      }
-      if (data.ready) return
-      if (data.present) {
-        this.target = data
-        this.found = performance.now()
-        this.present = true
-      } else if (performance.now() - this.found > 1200) this.present = false
-    }
-    worker.onerror = () => {
-      if (this.worker !== worker) return
-      this.stop()
-      onError('无法启动本地人脸追踪')
-    }
-    worker.postMessage({})
+      },
+    )
   }
-  async detect(video: HTMLVideoElement, time: number, orientation: Orientation) {
-    if (this.busy || !this.worker || time - this.last < 83 || video.readyState < 2) return
-    this.busy = true
-    this.last = time
-    const current = this.worker
-    try {
-      const image = await createImageBitmap(video, {
-        resizeWidth: 480,
-        resizeHeight: Math.round((480 * video.videoHeight) / video.videoWidth),
-      })
-      if (current === this.worker) current.postMessage({ image, t: time, ...orientation }, [image])
-      else image.close()
-    } catch {
-      if (current === this.worker) this.busy = false
-    }
+  detect(video: HTMLVideoElement, time: number, orientation: Orientation) {
+    if (this.present && time - this.found > 1200) this.present = false
+    return this.sampler.detect(video, time, orientation)
+  }
+  recent(now: number) {
+    return this.present && this.age.recent(now) ? this.target : undefined
   }
   align(c: Calibration) {
     const o = this.target
@@ -112,11 +97,10 @@ export class FaceTracker {
     return c.level === 3 ? v : { x: c.viewerX, y: c.viewerY, distance: c.distance }
   }
   stop() {
-    this.worker?.terminate()
-    this.worker = undefined
+    this.sampler.stop()
     this.target = undefined
     this.present = null
-    this.busy = true
     this.found = 0
+    this.age.clear()
   }
 }

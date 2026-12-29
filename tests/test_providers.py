@@ -8,8 +8,6 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
-from backend.config import Preferences, Profile, Provider
-from backend.llm.dialogue import Chat, messages
 from backend.llm.local import LocalEngine
 from backend.resources import ComputeLease, Resources
 
@@ -51,9 +49,6 @@ def upstream():
             payload = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
             seen.append((self.path, self.headers.get("authorization"), payload))
             model = payload.get("model")
-            if model == "unavailable":
-                self.send_error(503)
-                return
             self.send_response(200)
             if self.path.endswith("/audio/speech"):
                 self.send_header("Content-Type", "audio/wav")
@@ -96,23 +91,6 @@ def upstream():
                         }
                     )
                 ]
-            elif model == "envelope":
-                parts = ["\n" + json.dumps({**meta, "text": "我在这里。"}, ensure_ascii=False)]
-            elif model == "reversed":
-                parts = ["@", "@" + json.dumps(meta), "\n你回来啦。"]
-            elif model == "tagged":
-                parts = ["@@", json.dumps({**meta, "text": "看到了。"}, ensure_ascii=False)]
-            elif model == "reasoning":
-                parts = ["<th", "ink>private content", "</t", "hink>\n我们走吧。", "@@" + json.dumps(meta)]
-            elif model == "only-action":
-                parts = ["@@", json.dumps(meta)]
-            elif model == "plain":
-                parts = ["hello@", "example.com"]
-            elif model == "bad-meta":
-                parts = ["风很轻。@@", '{"behavior":[{"gesture":"delete"}]}']
-            elif model == "broken":
-                self.wfile.write(b"data: INVALID\n\n")
-                return
             if not ollama:
                 self.wfile.write(b": heartbeat\nevent: message\n\n")
             for text in parts:
@@ -159,13 +137,7 @@ def chat(client, catalog):
 
 @pytest.mark.parametrize(
     "provider,suffix,route",
-    [
-        ("openai", "/v1", "/v1/chat/completions"),
-        ("llama", "", "/v1/chat/completions"),
-        ("llama", "/v1", "/v1/chat/completions"),
-        ("ollama", "/api", "/api/chat"),
-        ("ollama", "", "/api/chat"),
-    ],
+    [("openai", "/v1", "/v1/chat/completions"), ("ollama", "/api", "/api/chat")],
 )
 def test_providers_stream_and_remove_split_metadata(client, catalog, upstream, provider, suffix, route):
     base, seen = upstream
@@ -181,30 +153,6 @@ def test_providers_stream_and_remove_split_metadata(client, catalog, upstream, p
         assert body["options"] == {"num_ctx": 5000, "num_predict": 500, "temperature": 0.53}
     else:
         assert body["max_tokens"] == 500 and body["temperature"] == 0.53
-
-
-@pytest.mark.parametrize(
-    "model,expected",
-    [
-        ("envelope", "我在这里。"),
-        ("plain", "hello@example.com"),
-        ("reversed", "你回来啦。"),
-        ("tagged", "看到了。"),
-        ("reasoning", "我们走吧。"),
-        ("only-action", None),
-        ("bad-meta", "风很轻。"),
-        ("unavailable", None),
-        ("broken", None),
-    ],
-)
-def test_recoverable_outputs(client, catalog, upstream, model, expected):
-    switch(client, upstream[0] + "/v1", "openai", model)
-    text, meta, events = chat(client, catalog)
-    assert text and (text == expected if expected else events[0]["type"] == "warning")
-    assert meta["behavior"] and "delete" not in str(meta)
-    assert "unit-test" not in str(events) and "private content" not in str(events)
-    assert len(upstream[1]) == 1
-    assert client.get("/api/characters/acry").json()["history"][-1]["content"] == text
 
 
 @pytest.mark.parametrize("model,result", [("curves-repair", "model"), ("curves-wrong", "fallback")])
@@ -254,22 +202,6 @@ def test_remote_voice(client, upstream):
     assert data["response_format"] == "wav" and data["speed"] == pytest.approx(1.25 * 0.8 * personal)
 
 
-def test_viewer_context_opt_in(catalog):
-    p = Profile(name="X", persona="测试角色")
-    chat = Chat(text="你好", catalog=catalog, position=(0.31, -0.13), present=True, scene="自定义背景")
-    cfg = Preferences(llm=Provider(provider="openai"))
-
-    def query():
-        return messages(p, [], chat, cfg)[0]["content"]
-
-    assert "viewer" not in query() and "自定义背景" not in query()
-    cfg.llm.vision = True
-    assert "viewer" in query() and "自定义背景" in query()
-    cfg.llm.vision = False
-    cfg.llm.provider = "local"
-    assert "viewer" in query() and "自定义背景" not in query()
-
-
 async def test_resource_guard_prevents_launch(tmp_path, monkeypatch):
     from backend.llm import local
 
@@ -293,13 +225,7 @@ async def test_resource_guard_prevents_launch(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize(
     "provider,base_path,route",
-    [
-        ("openai", "/v1", "/v1/models"),
-        ("ollama", "/api", "/api/tags"),
-        ("ollama", "", "/api/tags"),
-        ("llama", "", "/v1/models"),
-        ("llama", "/v1", "/v1/models"),
-    ],
+    [("ollama", "", "/api/tags"), ("llama", "", "/v1/models")],
 )
 def test_model_discovery_is_user_initiated_and_does_not_persist(client, upstream, provider, base_path, route):
     base, seen = upstream

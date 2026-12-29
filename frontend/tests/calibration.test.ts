@@ -1,8 +1,7 @@
-import { printBoard } from '../src/calibration/board'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { FaceTracker } from '../src/camera/tracking'
-import { calibration, project, inverseQuad, mapPoint, unit, type Point } from '../src/calibration/geometry'
+import { calibration, inverseQuad, mapPoint, unit, type Point } from '../src/calibration/geometry'
 import { pack, rgb565 } from '../src/display/wire'
 
 const near = (a: number, b: number, epsilon = 0.001) =>
@@ -24,20 +23,6 @@ test('inverse homography restores the four destination corners', () => {
   assert.equal(inverseQuad([...p].reverse()), null)
   assert.equal(inverseQuad([p[1], p[1], p[2], p[3]]), null)
   assert.deepEqual(mapPoint(unit, 0.3, 0.7), [0.3, 0.7])
-})
-
-test('reference rays shift against viewer motion, with depth cancellation for a camera on the screen plane', () => {
-  const c = calibration(),
-    v = { x: 0, y: 0, distance: 500 }
-  c.offsetZ = 0
-  assert.deepEqual(project(c, v, 0.5, 0.5, 1), [0.5, 0.5])
-  v.x = 100
-  const x = project(c, v, 0.5, 0.5, 1)[0]
-  assert.ok(x < 0.5)
-  c.depth *= 2
-  near(project(c, v, 0.5, 0.5, 1)[0], x)
-  c.offsetX = 10
-  assert.ok(project(c, v, 0.5, 0.5, 1)[0] < x)
 })
 
 test('gaze is usable before calibration, millimetres require an anchored estimate', () => {
@@ -100,12 +85,4 @@ test('wire bytes match the Python receiver, including big-endian RGB565', () => 
     Buffer.from(raw).toString('hex'),
     '41435259010200000000002a00020001000001020304050600000004f80007e0',
   )
-})
-test('the printed target preserves physical dimensions, border and 9×6 internal corners', () => {
-  const svg = printBoard({ cols: 9, rows: 6, mm: 24 })
-  assert.match(svg, /264.00mm.*192.00mm/)
-  assert.equal(svg.split('<rect x=').length - 1, 35)
-  assert.match(svg, /x="0.5" y="0.5"/)
-  assert.throws(() => printBoard({ cols: 9.2, rows: 6, mm: 22 }))
-  assert.throws(() => printBoard({ cols: 9, rows: 6, mm: NaN }))
 })

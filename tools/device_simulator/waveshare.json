@@ -16,5 +16,5 @@
   "radius_mm": 7.3,
   "case_depth_mm": 13.5,
   "active_mm": [48.96, 73.44],
-  "display": { "width": 320, "height": 480, "format": "jpeg", "fps": 12, "quality": 0.84 }
+  "display": { "width": 320, "height": 480, "format": "jpeg", "fps": 30, "quality": 0.84 }
 }

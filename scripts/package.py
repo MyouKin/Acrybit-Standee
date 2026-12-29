@@ -5,6 +5,9 @@ from __future__ import annotations
 import gzip
 import hashlib
 import io
+import json
+import os
+import re
 import tarfile
 import tomllib
 from pathlib import Path
@@ -14,10 +17,46 @@ VERSION = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["versi
 OUTPUT = ROOT / ".local/exports" / f"Acrybit-{VERSION}-source.tar.gz"
 FILES = [
     ".gitignore",
+    ".github/release-notes.md",
+    ".github/workflows/build.yml",
+    "frontend/studio.html",
+    "frontend/public/manifest.webmanifest",
+    "frontend/capacitor.config.json",
+    "frontend/android/.gitignore",
+    "frontend/android/app/.gitignore",
+    "frontend/android/app/build.gradle",
+    "frontend/android/app/capacitor.build.gradle",
+    "frontend/android/app/proguard-rules.pro",
+    "frontend/android/app/src/main/AndroidManifest.xml",
+    "frontend/android/app/src/main/java/studio/acrybit/standee/MainActivity.java",
+    "frontend/android/app/src/main/java/studio/acrybit/standee/PerformanceFiles.java",
+    "frontend/android/app/src/main/java/studio/acrybit/standee/P4Display.java",
+    "frontend/android/app/src/main/java/studio/acrybit/standee/P4Frame.java",
+    "frontend/android/app/src/main/res/mipmap-anydpi/acrybit.xml",
+    "frontend/android/app/src/main/res/layout/activity_main.xml",
+    "frontend/android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml",
+    "frontend/android/app/src/main/res/values/ic_launcher_background.xml",
+    "frontend/android/app/src/main/res/values/legacy.xml",
+    "frontend/android/app/src/main/res/values/strings.xml",
+    "frontend/android/app/src/main/res/values/styles.xml",
+    "frontend/android/app/src/main/res/xml/file_paths.xml",
+    "frontend/android/build.gradle",
+    "frontend/android/capacitor.settings.gradle",
+    "frontend/android/gradle.properties",
+    "frontend/android/gradle/wrapper/gradle-wrapper.properties",
+    "frontend/android/gradlew",
+    "frontend/android/gradlew.bat",
+    "frontend/android/settings.gradle",
+    "frontend/android/variables.gradle",
     "AGENTS.md",
     "THIRD_PARTY_NOTICES.md",
     "frontend/.prettierrc.json",
     "docs/ARCHITECTURE.md",
+    "docs/GUIDE.md",
+    "docs/MIGRATION.md",
+    "docs/PLATFORMS.md",
+    "docs/PERFORMANCE.md",
+    "docs/ANDROID_STUDIO.md",
     "docs/HARDWARE_CN.md",
     "docs/WAVESHARE_P4_35.md",
     "firmware/waveshare_p4/.gitignore",
@@ -30,8 +69,21 @@ FILES = [
     "firmware/waveshare_p4/main/main.c",
     "firmware/waveshare_p4/main/camera.c",
     "firmware/waveshare_p4/main/camera.h",
+    "firmware/waveshare_p4/main/camera_meter.h",
+    "firmware/waveshare_p4/main/camera_ov5647.json",
+    "firmware/waveshare_p4/main/downscale.h",
+    "firmware/waveshare_p4/main/gallery.c",
+    "firmware/waveshare_p4/main/local_mesh.c",
+    "firmware/waveshare_p4/main/local_mesh.h",
+    "firmware/waveshare_p4/main/local_style.c",
+    "firmware/waveshare_p4/main/local_style.h",
+    "firmware/waveshare_p4/main/resident.c",
+    "firmware/waveshare_p4/main/resident.h",
+    "firmware/waveshare_p4/main/solved_pose.h",
+    "firmware/waveshare_p4/main/sleep_timer.h",
     "firmware/waveshare_p4/main/panel.c",
     "firmware/waveshare_p4/main/panel.h",
+    "firmware/waveshare_p4/main/placement.h",
     "tools/device_simulator/waveshare.json",
     "model/prototype.html",
     "model/src/prototype.js",
@@ -41,6 +93,7 @@ FILES = [
     "docs/DISPLAY_IDEAS.md",
     "docs/CAMERA_CALIBRATION.md",
     "docs/CHARACTER_CREATOR.md",
+    "docs/PORTRAIT_LAYERS.md",
     "docs/EMBEDDED_PORTING.md",
     "docs/PROTOCOL.md",
     "docs/REFERENCES.md",
@@ -62,6 +115,8 @@ FILES = [
     "tools/character_creator/models.json",
     "configs/portrait.md",
     "configs/whisper.json",
+    "configs/vision.json",
+    "configs/cubism.json",
 ]
 FOLDERS = {
     "backend": {".py"},
@@ -70,10 +125,10 @@ FOLDERS = {
     "tests": {".py"},
     "frontend/scripts": {".mjs"},
     "frontend/tests": {".ts", ".mjs"},
-    "frontend/src": {".ts", ".vue", ".css"},
+    "frontend/src": {".ts", ".vue", ".css", ".frag"},
     "tools/esp32_qemu": {".c", ".h", ".ld", ".S", ".py", ".md"},
     "tools/device_simulator": {".js", ".html", ".css"},
-    "tools/embedded_export": {".c", ".h", ".py"},
+    "tools/embedded_export": {".c", ".h", ".py", ".mjs", ".ts"},
     "tools/motion_workshop": {".py"},
 }
 
@@ -98,6 +153,19 @@ def sources(root: Path):
         if not path.is_file() or path.resolve() != path or path.stat().st_size > 4 * 1024**2:
             raise ValueError(f"无法打包 {path.relative_to(root)}")
         yield path
+
+
+def check_versions(tag: str | None = None):
+    frontend = ROOT / "frontend"
+    package = json.loads((frontend / "package.json").read_text(encoding="utf-8"))
+    lock = json.loads((frontend / "package-lock.json").read_text(encoding="utf-8"))
+    gradle = (frontend / "android/app/build.gradle").read_text(encoding="utf-8")
+    android = re.search(r'versionName\s+"([^"]+)"', gradle)
+    versions = {VERSION, package["version"], lock["version"], lock["packages"][""]["version"]}
+    if not android or versions != {android[1]} or not re.fullmatch(r"\d+\.\d+\.\d+", VERSION):
+        raise ValueError("请同步 pyproject.toml、frontend/package*.json 与 Android versionName")
+    if tag is not None and tag != "v" + VERSION:
+        raise ValueError(f"发行标签必须为 v{VERSION}")
 
 
 def build(root: Path = ROOT, dest: Path = OUTPUT):
@@ -126,5 +194,6 @@ def build(root: Path = ROOT, dest: Path = OUTPUT):
 
 
 if __name__ == "__main__":
+    check_versions(os.getenv("GITHUB_REF_NAME") if os.getenv("GITHUB_REF_TYPE") == "tag" else None)
     count, digest = build()
     print(f"{OUTPUT} · {count} files · SHA-256 {digest}")

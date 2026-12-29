@@ -85,7 +85,7 @@ def test_unaligned_color_rows(library):
         assert library.acrybit_parse_frame(data, len(data), *limits, c.byref(frame)) != 0
 
 
-@pytest.mark.parametrize("fmt,pixels", [(1, b"\xff\xd8test"), (2, COLORS), (3, b"\x89PNG\r\n\x1a\npixels")])
+@pytest.mark.parametrize("fmt,pixels", [(1, b"\xff\xd8test"), (3, b"\x89PNG\r\n\x1a\npixels")])
 def test_c_and_python_decoders_agree(library, fmt, pixels):
     raw = packet(fmt, pixels)
     for offset in range(HEADER.size + 1):

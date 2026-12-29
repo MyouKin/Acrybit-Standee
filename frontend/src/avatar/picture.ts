@@ -1,8 +1,28 @@
 import type { Avatar } from './avatar'
+import { imagePixels } from './imageBudget'
 import type { Capabilities, Character, Parameter } from '../network/types'
 import { assets } from '../network/api'
 import type { Frame } from '../motion/controller'
 import { standard } from '../motion/pose'
+
+export function standardParameters(picture = false) {
+  return Object.entries(standard)
+    .filter(([key]) => !picture || ['body.roll', 'breath'].includes(key))
+    .map(([semantic, [id]]): Parameter => {
+      const angle = /^(body|head)/.test(semantic)
+      const only = /^eyes|breath|cheek|mouth.open/.test(semantic)
+      const d = semantic.endsWith('_open') ? 1 : 0
+      return {
+        id,
+        semantic,
+        min: only ? 0 : angle ? -30 : -1,
+        max: angle ? 30 : 1,
+        default: d,
+        current: d,
+        writable: true,
+      }
+    })
+}
 
 export class Picture implements Avatar {
   canvas = document.createElement('canvas')
@@ -18,40 +38,35 @@ export class Picture implements Avatar {
   }
   private image?: HTMLImageElement
   private ctx = this.canvas.getContext('2d')!
-  async load(character: Character) {
+  async load(character: Character, _profile?: unknown, localFile?: File) {
     const picture = character.kind === 'portrait'
     if (picture) {
+      if (localFile && imagePixels(new Uint8Array(await localFile.arrayBuffer())) > 32 * 1024 * 1024)
+        throw Error('请使用 3200 万像素以内的立绘')
       this.image = new Image()
-      this.image.src = assets(character.id, character.model)
-      await this.image.decode()
+      const url = localFile ? URL.createObjectURL(localFile) : assets(character.id, character.model)
+      try {
+        this.image.src = url
+        await this.image.decode()
+        if (this.image.width * this.image.height > 32 * 1024 * 1024)
+          throw Error('请使用 3200 万像素以内的立绘')
+      } finally {
+        if (localFile) URL.revokeObjectURL(url)
+      }
       this.padding.top = Math.max(0, 0.97 - (2 * this.image.height) / (3 * this.image.width))
     }
     const caps = this.capabilities
-    caps.parameters = Object.entries(standard)
-      .filter(([key]) => !picture || ['body.roll', 'breath'].includes(key))
-      .map(([semantic, [id]]): Parameter => {
-        const angle = /^(body|head)/.test(semantic)
-        const only = /^eyes|breath|cheek|mouth.open/.test(semantic)
-        const d = semantic.endsWith('_open') ? 1 : 0
-        return {
-          id,
-          semantic,
-          min: only ? 0 : angle ? -30 : -1,
-          max: angle ? 30 : 1,
-          default: d,
-          current: d,
-          writable: true,
-        }
-      })
+    caps.parameters = standardParameters(picture)
     caps.hitAreas = ['Head', 'Body']
     caps.parts = picture ? ['Portrait'] : ['Head', 'EarL', 'EarR', 'Eyes', 'Body', 'Scarf']
   }
-  render(frame: Frame) {
+  render(frame: Frame, _dt?: number, _native?: boolean, draw = true) {
     const { width: w, height: h } = this.canvas
     const c = this.ctx,
       p = frame.pose
     for (const param of this.capabilities.parameters)
       param.current = frame.values.get(param.id) ?? param.default
+    if (!draw) return
     c.clearRect(0, 0, w, h)
     c.save()
     c.translate(w / 2, h * 0.988 - h * 0.004 * p.breath)

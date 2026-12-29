@@ -1,0 +1,12 @@
+{
+  "appId": "studio.acrybit.standee",
+  "appName": "Acrybit Studio",
+  "webDir": "dist-web",
+  "server": { "androidScheme": "https" },
+  "android": {
+    "allowMixedContent": false,
+    "loggingBehavior": "none",
+    "webContentsDebuggingEnabled": false,
+    "backgroundColor": "#ffffff"
+  }
+}

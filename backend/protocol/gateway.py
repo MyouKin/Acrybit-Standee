@@ -2,6 +2,7 @@
 
 import asyncio
 import contextlib
+import ipaddress
 import socket
 
 import uvicorn
@@ -82,4 +83,13 @@ class DeviceGateway:
                             ips.append(f"http://{ip}:{self.port}/")
             except ImportError:
                 pass
+            if not ips:
+                # SIOCGIFADDR above is Linux-specific. Windows and macOS may
+                # publish interface addresses through their own host resolver.
+                with contextlib.suppress(OSError):
+                    for ip in socket.gethostbyname_ex(socket.gethostname())[2]:
+                        addr = ipaddress.ip_address(ip)
+                        item = f"http://{ip}:{self.port}/"
+                        if not (addr.is_loopback or addr.is_unspecified) and item not in ips:
+                            ips.append(item)
         return {**self.hub.info(), "lan": bool(self.port), "urls": ips}

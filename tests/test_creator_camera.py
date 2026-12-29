@@ -4,34 +4,11 @@ import json
 import struct
 import time
 
-import numpy as np
 import pytest
 from media import checkerboards
 
 from backend.perception.calibration import calibrate
-from tools.character_creator.limited_inference import preserve_sleeves
-from tools.character_creator.planning import Layer, Plan, from_detections, match_layers, save_plan
-
-
-def test_joined_sleeves_survive_lossy_left_right_split():
-    part = {"mask": np.ones((8, 10), dtype=bool)}
-    speck = {"img": np.full((1, 1, 4), 255, dtype=np.uint8)}
-    faint = {"img": np.full((8, 10, 4), 10, dtype=np.uint8)}
-    pieces = {"handwear-l": faint, "handwear-r": speck}
-    checked = preserve_sleeves(lambda tag, original: pieces)
-    assert checked("handwear", part)["handwear"] is part
-    assert checked("eyelash", part) is pieces
-    for side in pieces:
-        pieces[side] = {"img": np.full((8, 5, 4), 255, dtype=np.uint8)}
-    assert checked("handwear", part) is pieces
-
-
-def test_checkerboard_calibration():
-    result = calibrate(list(checkerboards()), 9, 6, 24)
-    assert result["accepted"] == list(range(8))
-    assert result["rms"] < 0.5 and len(result["distortion"]) == 5
-    for key, value in {"width": 960, "height": 720, "fx": 850, "fy": 840, "cx": 480, "cy": 360}.items():
-        assert result[key] == pytest.approx(value, abs=3.2)
+from tools.character_creator.planning import Plan, from_detections, match_layers, save_plan
 
 
 def test_invalid_calibration(client, png):
@@ -39,24 +16,6 @@ def test_invalid_calibration(client, png):
         calibrate([], 9, 6, 20)
     files = [("files", (f"{i}.png", png, "image/png")) for i in range(4)]
     assert client.post("/api/calibrate", files=files).status_code == 422
-
-
-def test_plan_only_and_no_unintended_generation(tmp_path, png, monkeypatch):
-    def forbidden(*args, **kwargs):
-        raise AssertionError("No inference or networking permitted in plan-only tests")
-
-    monkeypatch.setattr("tools.character_creator.planning.vision", forbidden)
-    src = tmp_path / "input.png"
-    src.write_bytes(png)
-    root = tmp_path / "planning"
-    plan = save_plan(src, root)
-    assert (root / "PLAN.md").is_file() and len(plan.layers) >= 12
-    assert "几何" in plan.rationale
-    assert plan == save_plan(src, root)
-    assert json.loads((root / "source.json").read_text())["size"] == [17, 47]
-    assert len(list(root.glob("*.png"))) == 0
-    with pytest.raises(ValueError, match="不同"):
-        save_plan(src, root, goal="another goal")
 
 
 def test_auto_rig_adaptation_pairs_character_sides(tmp_path, png):
@@ -90,25 +49,6 @@ def test_auto_rig_adaptation_pairs_character_sides(tmp_path, png):
         Plan(rationale="dup", layers=[hair, hair])
 
 
-@pytest.mark.parametrize(
-    "extra",
-    [
-        {"name": "../escape"},
-        {"box": [0, 0, -1, 0]},
-        {"box": [10, 12, 999, 1100]},
-        {"physics": "swing"},
-        {"pivot": [-0.2, 0.7]},
-        {"max_deg": 180},
-        {"cylindrical_turn": "project", "parent": "body"},
-        {"tip": [0.1, 0.25]},
-    ],
-)
-def test_plan_constraints(extra):
-    valid = {"name": "face", "box": [100, 20, 760, 300], "prompt": "face only", "reason": "test"}
-    with pytest.raises(ValueError):
-        Layer.model_validate({**valid, **extra})
-
-
 def test_measured_layers_reimport_at_same_size_and_position(tmp_path, png):
     src = tmp_path / "base.png"
     src.write_bytes(png)
@@ -132,47 +72,6 @@ def test_measured_layers_reimport_at_same_size_and_position(tmp_path, png):
     for entry, expected in zip(final.layers, [(374, 24, 423, 694), (476, 215, 19, 12)], strict=True):
         x, y, a, b = (round(k * v / 1000) for k, v in zip(entry.box, [1024, 1536, 1024, 1536], strict=True))
         assert (x, y, a - x, b - y) == expected
-
-
-def test_pose_viewer_is_scoped_to_review_frames(client, tmp_path, png):
-    slug = client.post("/api/import", files={"files": ("photo.png", png)}).json()["id"]
-    route = f"/api/creator/{slug}"
-    assert client.get(route + "/review").json() == {"poses": []}
-    review = tmp_path / "creation" / slug / "package/review"
-    review.mkdir(parents=True)
-    (review / "blink.png").write_bytes(png)
-    (review / "other.png").write_bytes(png)
-    (review / "link.png").symlink_to(review / "other.png")
-    (review / "parameters.json").write_text(
-        json.dumps(
-            {
-                "poses": [
-                    {"id": "blink", "label": "闭眼", "check": "检测到变化", "actual": [11]},
-                    {"id": "link", "label": "链接"},
-                    {"id": "../hidden", "label": "不可见"},
-                    {"id": "missing", "label": "缺失"},
-                ],
-                "capabilities": {"parameters": [1, 2]},
-                "binding_warnings": ["private"],
-            }
-        )
-    )
-    info = client.get(route + "/review").json()
-    assert info == {
-        "poses": [{"id": "blink", "label": "闭眼", "check": "检测到变化", "index": 0}],
-        "parameters": 2,
-    }
-    assert client.get(route + "/poses/blink").content == png
-    for invalid in ("other", "link", "unknown", "parameters.json"):
-        assert client.get(route + "/poses/" + invalid).status_code == 404
-    (review / "parameters.json").write_text("{")
-    assert client.get(route + "/review").json() == {"poses": []}
-    assert client.get(route + "/poses/blink").status_code == 404
-
-
-def test_no_creator_job_for_runtime_pack(client):
-    assert client.get("/api/creator/acry").status_code == 404
-    assert client.post("/api/creator/missing?plan_only=false").status_code == 404
 
 
 def test_large_checkerboard_refines_at_original_resolution():

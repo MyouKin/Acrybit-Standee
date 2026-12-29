@@ -6,7 +6,6 @@ const $ = id => document.getElementById(id)
 const canvas = document.querySelector('canvas')
 const ctx = canvas.getContext('2d', { alpha: false })
 const native = kit.display
-const preset = { s3: [240, 320, 10], p4: [native.width, native.height, native.fps], p43: [480, 800, 24] }
 const autoCode = location.hash.slice(1)
 history.replaceState(null, '', location.pathname)
 let code = '',
@@ -38,6 +37,7 @@ function showFrame() {
   $('details').textContent = width + ' × ' + height + ' · ' + format.toUpperCase() + ' · #' + seq
 }
 const receiver = new Receiver({
+  target: canvas,
   onState: state,
   onReset() {
     lastFrame = undefined
@@ -50,13 +50,8 @@ const receiver = new Receiver({
     display = actual
     $('format').value = display.format
   },
-  onFrame(source, info) {
+  onFrame(_source, info) {
     const { width, height, format } = info
-    if (canvas.width !== width || canvas.height !== height) {
-      canvas.width = width
-      canvas.height = height
-    }
-    ctx.drawImage(source, 0, 0)
     const changed =
       !lastFrame || width !== display.width || height !== display.height || format !== display.format
     lastFrame = info
@@ -82,14 +77,8 @@ function start() {
   $('error').textContent = ''
   receiver.start(code, desired)
 }
-function update(event) {
-  const config = preset[$('preset').value]
-  const current = display || native
-  const [width, height, fps] = config || [current.width, current.height, current.fps]
-  desired =
-    !config && event.currentTarget === $('preset')
-      ? undefined
-      : { width, height, fps, format: $('format').value, quality: display?.quality ?? 0.84 }
+function update() {
+  desired = { ...(display || native), format: $('format').value }
   if (active) {
     // Give the host time to release the previous display before negotiating a new one.
     clearTimeout(restart)
@@ -98,7 +87,6 @@ function update(event) {
     restart = setTimeout(start, 150)
   }
 }
-$('preset').onchange = update
 $('format').onchange = update
 $('pair').onsubmit = e => {
   e.preventDefault()

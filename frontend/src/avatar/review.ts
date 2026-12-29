@@ -14,7 +14,7 @@ async function main() {
   const ch = data.characters.find(c => c.id === slug && c.kind === 'live2d')
   if (!ch || !data.sdk) throw new Error('检查需要本机 SDK 和已导入的 Live2D 角色')
   const { profile } = await api<Details>('characters/' + ch.id)
-  const a = renderer(ch.kind)
+  const a = await renderer(ch.kind)
   await a.load(ch, profile)
   const title = document.querySelector('h2')!
   title.textContent = ch.name + ' · 姿态检查'
@@ -36,7 +36,7 @@ async function main() {
       id: 'smile',
       label: '表情',
       map: cap.expressions.length ? {} : { 'mouth.form': 1 },
-      expression: cap.expressions[0],
+      expression: cap.expressions.find(name => /^smile$/i.test(name)) ?? cap.expressions[0],
     },
   ]
   if (query.get('snapshots') === '1') {
@@ -55,6 +55,19 @@ async function main() {
       { id: 'happy', label: '口角上扬', map: { 'mouth.form': 1 } },
       { id: 'sad', label: '口角下沉', map: { 'mouth.form': -1 } },
       { id: 'eyes', label: '笑眼', map: { 'eyes.left_smile': 1, 'eyes.right_smile': 1 } },
+      {
+        id: 'grin',
+        label: '微笑',
+        map: {
+          'mouth.form': 1,
+          'eyes.left_smile': 0.7,
+          'eyes.right_smile': 0.7,
+          'eyes.left_open': 0.85,
+          'eyes.right_open': 0.85,
+          'brows.left': 0.13,
+          'brows.right': 0.13,
+        },
+      },
     )
   }
   const [w, h] = [900, 1500]

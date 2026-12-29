@@ -1,6 +1,6 @@
 [project]
 name = "acrybit"
-version = "0.2.0"
+version = "0.5.0"
 description = "Acrybit · Digital Acrylic Stand"
 requires-python = ">=3.12,<3.13"
 dependencies = [

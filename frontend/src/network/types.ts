@@ -3,7 +3,8 @@ export type Character = {
   reused?: boolean
   id: string
   name: string
-  kind: 'live2d' | 'portrait' | 'procedural'
+  kind: 'live2d' | 'portrait' | 'procedural' | 'vrm'
+  upper_only?: boolean
   model: string
   alt: string
   credit: string
@@ -70,7 +71,10 @@ export type Data = {
   settings: Settings
   characters: Character[]
   sdk: boolean
+  production_tools: boolean
   tracker: boolean
+  body_tracker: boolean
+  hand_tracker: boolean
   errors: string[]
   speech: { sensevoice: boolean; zh: boolean; ja: boolean; asr: boolean; small: boolean }
   local_models: { id: string; name: string }[]
@@ -136,8 +140,36 @@ export type Display = {
   format: 'jpeg' | 'rgb565' | 'png'
   quality: number
 }
+export type PanelEvent = {
+  type: 'p4panel'
+  flags: number
+  upper: boolean
+  look: number
+  strength: number
+  asleep: boolean
+  look_motion?: boolean
+  character_index?: number
+  characters?: string[]
+  placement?: boolean
+  preview?: boolean
+  rear_preview?: boolean
+  peace?: boolean
+  peace_active?: boolean
+}
 export type HostDisplayEvent =
-  | { type: 'demand'; frames: number; poses: number; p4?: boolean; display: Display; view: Framing }
+  | PanelEvent
+  | { type: 'p4cfg'; crc: number; ok: boolean }
+  | {
+      type: 'demand'
+      frames: number
+      poses: number
+      p4?: boolean
+      p4_local?: string
+      p4_panel?: PanelEvent | null
+      display: Display
+      view: Framing
+      upper_only?: boolean
+    }
   | { type: 'button'; button: 'tap' | 'stop' }
   | { type: 'touch' | 'p4touch'; x: number; y: number }
 
@@ -171,6 +203,7 @@ declare global {
       frame(on: boolean): WindowResult
       resize(w: number, h: number): WindowResult
       minimize(): void
+      onMinimized?(callback: (minimized: boolean) => void): () => void
       fullscreen(): WindowResult
       close(): void
       simulator(code: string, lab?: boolean): void

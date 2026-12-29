@@ -38,7 +38,7 @@ try {
         '种姿态',
       )
     },
-    { home, scale: 1, hidden: true },
+    { home, scale: 1 },
   )
 } finally {
   rmSync(home, { recursive: true, force: true })

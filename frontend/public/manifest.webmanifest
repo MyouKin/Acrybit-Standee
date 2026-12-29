@@ -1,0 +1,17 @@
+{
+  "name": "Acrybit Studio · 角色表演工作室",
+  "short_name": "Acrybit",
+  "description": "用 VRM 或 Live2D 角色录制、回放和分享动作",
+  "lang": "zh-CN",
+  "id": "./studio.html",
+  "start_url": "./studio.html",
+  "scope": "./",
+  "display": "standalone",
+  "theme_color": "#ffffff",
+  "background_color": "#ffffff",
+  "icons": [
+    { "src": "./acrybit-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "./acrybit-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "./mark.svg", "sizes": "any", "type": "image/svg+xml" }
+  ]
+}

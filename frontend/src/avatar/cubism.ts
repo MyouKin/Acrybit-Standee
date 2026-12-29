@@ -1,4 +1,6 @@
+import { loadPeaceRig } from './peaceRig'
 import type { Avatar } from './avatar'
+import { proxyFace } from './face'
 import type { Character, Profile, Capabilities } from '../network/types'
 import { assets } from '../network/api'
 import { retarget, clamp, lerp, smooth } from '../motion/pose'
@@ -8,6 +10,9 @@ import type { Frame } from '../motion/controller'
 type SDKObject = any
 type FileEntry = { File: string; Name?: string; FadeInTime?: number; FadeOutTime?: number }
 type ModelFile = {
+  AcrybitFace?: string
+  AcrybitFaceFit?: string
+  AcrybitPeace?: string
   FileReferences: {
     Moc: string
     Textures: string[]
@@ -21,18 +26,30 @@ type ModelFile = {
   HitAreas?: { Name: string; Id: string }[]
 }
 let ready: Promise<SDKObject> | undefined
-function sdkScript(file: string) {
+function sdkScript(file: string, code?: string) {
   return new Promise<void>((ok, fail) => {
     const tag = document.createElement('script')
-    tag.src = '/api/sdk/' + file
-    tag.onload = () => ok()
-    tag.onerror = () => fail(new Error('未找到官方 Web SDK，请先安装许可包'))
+    const url = code ? URL.createObjectURL(new Blob([code], { type: 'text/javascript' })) : undefined
+    tag.src = url ?? '/api/sdk/' + file
+    const release = () => {
+      if (url) URL.revokeObjectURL(url)
+      tag.remove()
+    }
+    tag.onload = () => {
+      release()
+      ok()
+    }
+    tag.onerror = () => {
+      release()
+      fail(new Error('未找到官方 Web SDK，请先安装许可包'))
+    }
     document.head.appendChild(tag)
   })
 }
-async function initialize() {
-  await sdkScript('core.js')
-  await sdkScript('runtime.js')
+async function initialize(personal: boolean) {
+  const scripts = personal ? await (await import('./localSdk')).personalScripts() : undefined
+  await sdkScript('core.js', scripts?.[0])
+  await sdkScript('runtime.js', scripts?.[1])
   const sdk = (window as unknown as { AcrybitCubism: SDKObject }).AcrybitCubism
   sdk.CubismFramework.startUp()
   sdk.CubismFramework.initialize(64 * 1024 * 1024)
@@ -45,6 +62,7 @@ async function binary(url: string) {
 }
 
 export class Live2D implements Avatar {
+  peacePortrait?: Avatar['peacePortrait']
   canvas = document.createElement('canvas')
   capabilities: Capabilities = {
     parameters: [],
@@ -77,17 +95,27 @@ export class Live2D implements Avatar {
   private decay = 0
   private dead = false
   private setting: SDKObject
+  private face?: ReturnType<typeof proxyFace>
 
-  async load(character: Character, profile: Profile) {
-    const sdk = (this.sdk = await (ready ??= initialize()))
-    const start = assets(character.id, character.model)
+  async load(
+    character: Character,
+    profile: Profile,
+    local?: { resource: (name: string) => string; personal: boolean },
+  ) {
+    const sdk = (this.sdk = await (ready ??= initialize(local?.personal ?? false).catch(error => {
+      ready = undefined
+      throw error
+    })))
+    const start = local ? local.resource(character.model) : assets(character.id, character.model)
     const root = start.slice(0, start.lastIndexOf('/') + 1)
-    const resource = (file: string) => {
-      const url = new URL(file, location.origin + root)
-      if (url.origin !== location.origin || !url.pathname.startsWith(root))
-        throw new Error('模型资源路径无效')
-      return url.pathname
-    }
+    const resource =
+      local?.resource ??
+      ((file: string) => {
+        const url = new URL(file, location.origin + root)
+        if (url.origin !== location.origin || !url.pathname.startsWith(root))
+          throw new Error('模型资源路径无效')
+        return url.pathname
+      })
     const raw = await binary(start)
     const manifest: ModelFile = JSON.parse(new TextDecoder().decode(raw))
     const files = manifest.FileReferences
@@ -212,6 +240,14 @@ export class Live2D implements Avatar {
     )
     m.update()
     this.measure(m)
+    if (character.id === 'myoukin' && character.upper_only && manifest.AcrybitPeace === 'peace/parts.json') {
+      this.peacePortrait = await loadPeaceRig(resource, this.padding.top).catch(() => {
+        console.warn('明瑾的比耶立绘无法载入')
+        return undefined
+      })
+    }
+    if (manifest.AcrybitFace === 'psd2live-proxy-v1')
+      this.face = proxyFace(m, cap.parameters, manifest.AcrybitFaceFit === 'portrait-tilt-v1')
     u.setInitialized(true)
     renderer.loadShaders('/api/shaders/')
   }
@@ -267,6 +303,10 @@ export class Live2D implements Avatar {
   // Offline only. Capture evaluated drawable values via public Web Framework methods.
   // The desktop render loop and device protocol never export geometry.
   meshSnapshot(id: string, values: Record<string, number>) {
+    const capture = () => this.captureMesh(id, values)
+    return this.face ? this.face(capture) : capture()
+  }
+  private captureMesh(id: string, values: Record<string, number>) {
     const model = this.user.getModel()
     const order = model.getRenderOrders(),
       masks = model.getDrawableMasks(),
@@ -334,7 +374,7 @@ export class Live2D implements Avatar {
     this.user._motionManager.stopAllMotions()
     this.user._expressionManager.stopAllMotions()
   }
-  render(frame: Frame, dt: number, native: boolean) {
+  render(frame: Frame, dt: number, native: boolean, draw = true) {
     const gl = this.gl,
       u = this.user,
       m = u.getModel(),
@@ -405,21 +445,31 @@ export class Live2D implements Avatar {
     }
     if (frame.physics && u._physics) u._physics.evaluate(m, dt)
     if (u._pose) u._pose.updateParameters(m, dt)
-    m.update()
+    // A recorded native channel already includes Cubism physics and expression offsets.
+    if (frame.restored)
+      for (let i = 0; i < params.length; i++) {
+        const p = params[i]
+        if (p.writable && Object.hasOwn(frame.restored, p.id))
+          m.setParameterValueByIndex(i, clamp(frame.restored[p.id], p.min, p.max))
+      }
+    if (draw) m.update()
     for (let i = 0; i < params.length; i++) {
       const p = params[i]
       p.current = clamp(m.getParameterValueByIndex(i), p.min, p.max)
     }
+    if (!draw) return
     gl.bindFramebuffer(gl.FRAMEBUFFER, null)
     gl.viewport(0, 0, w, h)
     gl.clearColor(0, 0, 0, 0)
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT)
     renderer.setMvpMatrix(this.matrix)
     renderer.setRenderState(null, [0, 0, w, h])
-    renderer.drawModel('/api/shaders/')
+    if (this.face) this.face(() => renderer.drawModel('/api/shaders/'))
+    else renderer.drawModel('/api/shaders/')
   }
   dispose() {
     this.dead = true
+    this.peacePortrait = undefined
     if (this.user) {
       this.user.release()
       this.user = null

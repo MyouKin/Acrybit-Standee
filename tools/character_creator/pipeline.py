@@ -148,6 +148,7 @@ def package(
     original: Path | None = None,
     *,
     parts=False,
+    mouth_proxy=False,
 ):
     output.mkdir(parents=True, exist_ok=True)
     shutil.copytree(
@@ -158,6 +159,11 @@ def package(
             "*.cmo3", "*.psd", "*.psd2live", "*.psd2live.json", "*.can3", "*.log", ".complete"
         ),
     )
+    if mouth_proxy:
+        entry = output / "model" / model.name
+        manifest = json.loads(entry.read_text())
+        manifest["AcrybitFace"] = "psd2live-proxy-v1"
+        entry.write_text(json.dumps(manifest, ensure_ascii=False, indent=2))
     if original:
         shutil.copy2(original, output / ("original" + original.suffix))
     meta = {

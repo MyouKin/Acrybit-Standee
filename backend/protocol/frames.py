@@ -16,7 +16,7 @@ FORMATS = {"jpeg": 1, "rgb565": 2, "png": 3}
 class Display(Schema):
     width: int = Field(default=320, ge=80, le=1280)
     height: int = Field(default=480, ge=80, le=1920)
-    fps: int = Field(default=12, ge=1, le=60)
+    fps: int = Field(default=30, ge=1, le=60)
     format: Literal["jpeg", "rgb565", "png"] = "jpeg"
     quality: float = Field(default=0.84, ge=0.35, le=1)
 

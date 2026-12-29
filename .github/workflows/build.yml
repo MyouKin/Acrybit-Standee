@@ -1,0 +1,133 @@
+name: Acrybit builds and releases
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Publish missing assets for the selected version tag'
+        type: boolean
+        default: false
+permissions:
+  contents: read
+env:
+  PYTHONUTF8: "1"
+  PIP_DISABLE_PIP_VERSION_CHECK: "1"
+jobs:
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: python -m pip install uv==0.13.12
+      - run: python scripts/desktop.py test
+      - run: python scripts/desktop.py bundle --offline-tracker
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: Acrybit-${{ runner.os }}-${{ runner.arch }}
+          path: |
+            .local/exports/Acrybit-*.tar.gz*
+            .local/exports/Acrybit-*.zip*
+          if-no-files-found: error
+          include-hidden-files: true
+          compression-level: 0
+  web-android:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+      - name: Verify matching versions and build clean source archive
+        run: python scripts/package.py
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: temurin
+          java-version: "21"
+      - run: python scripts/desktop.py pwa
+      - run: python scripts/desktop.py android --offline-tracker
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: Acrybit-web-source
+          path: |
+            .local/exports/Acrybit-*.zip*
+            .local/exports/Acrybit-*-source.tar.gz*
+          if-no-files-found: error
+          include-hidden-files: true
+          compression-level: 0
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: Test-only-android-debug
+          path: .local/exports/Acrybit-*-android-debug.apk*
+          if-no-files-found: error
+          include-hidden-files: true
+          compression-level: 0
+  release:
+    if: github.ref_type == 'tag' && (github.event_name == 'push' || inputs.publish)
+    needs: [desktop, web-android]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    concurrency: release-${{ github.ref }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: .github
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: Acrybit-*
+          path: packages
+          merge-multiple: true
+      - name: Publish verified assets without replacing existing downloads
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="$GITHUB_REF_NAME"
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          cd packages
+          files=()
+          for suffix in linux-x64.tar.gz windows-x64.zip macos-arm64.tar.gz web.zip web-offline.zip source.tar.gz; do
+            file="Acrybit-${tag#v}-$suffix"
+            [[ -f "$file" && -f "$file.sha256" ]]
+            [[ "$(sha256sum "$file")" == "$(tr -d '\r' < "$file.sha256")" ]]
+            files+=("$file" "$file.sha256")
+          done
+          if current=$(gh release view "$tag" --json assets --jq '.assets[].name'); then
+            # Archive timestamps and signatures can vary between builds. Never mix checksum pairs.
+            missing=()
+            for file in "${files[@]}"; do
+              if ! grep -Fxq -- "${file%.sha256}" <<< "$current"; then
+                missing+=("$file")
+              fi
+            done
+            if (( ${#missing[@]} )); then
+              gh release upload "$tag" "${missing[@]}"
+            fi
+          else
+            gh release create "$tag" "${files[@]}" --verify-tag \
+              --title "Acrybit Studio $tag" --notes-file ../.github/release-notes.md
+          fi

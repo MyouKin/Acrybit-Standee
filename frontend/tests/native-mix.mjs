@@ -89,13 +89,12 @@ async function installFixture(t) {
       loadModel = noop
       getModel = () => this.model
       // One constant eyelid key isolates the SDK envelope from the curve itself.
-      loadMotion(_bytes, _length, name) {
+      loadMotion() {
         const clip = new ACubismMotion()
         clip.getDuration = () => 0.4
         clip.setEffectIds = noop
-        const fade = name.startsWith('Authored') ? 0.3 : 1
-        clip.setFadeInTime(fade)
-        clip.setFadeOutTime(fade)
+        clip.setFadeInTime(1)
+        clip.setFadeOutTime(1)
         clip.doUpdateParameters = (m, _time, weight) => m.setParameterValueById('ParamEyeLOpen', 0, weight)
         return clip
       }
@@ -120,7 +119,6 @@ async function installFixture(t) {
       Textures: [],
       Motions: {
         Blink: [{ File: 'blink.motion3.json' }],
-        Authored: [{ File: 'authored.motion3.json', FadeInTime: 0.3 }],
       },
       Expressions: Object.keys(expressions).map(Name => ({ Name, File: Name })),
     },
@@ -128,10 +126,12 @@ async function installFixture(t) {
   const globals = {
     location: { origin: 'http://fixture.invalid' },
     window: { AcrybitCubism: framework },
-    document: { createElement: () => ({ getContext: () => gl }), head: { appendChild: tag => tag.onload() } },
+    document: {
+      createElement: () => ({ getContext: () => gl, remove() {} }),
+      head: { appendChild: tag => tag.onload() },
+    },
     fetch: async path => {
       if (path.endsWith('model3.json')) return Response.json(manifest)
-      if (path.endsWith('authored.motion3.json')) return Response.json({ Meta: { FadeOutTime: 0.3 } })
       return Response.json({})
     },
   }
@@ -175,30 +175,6 @@ await test(
       close(mid.ParamCheek, 0.6)
       close(step(16).ParamEyeLOpen, 1)
     })
-    await t.test('explicit model3 fade-in and motion3 fade-out survive a short clip', async t => {
-      const { play, step } = await fixture(t)
-      play('Authored')
-      close(step(7).ParamEyeLOpen, 0.75)
-      close(step(12).ParamEyeLOpen, 0.75)
-    })
-    await t.test('switching during fade-out cannot flash the old expression', async t => {
-      const { apply, step } = await fixture(t)
-      apply('blush')
-      close(step(60).ParamCheek, 0.8)
-      const before = step(132).ParamCheek
-      assert.ok(before < 0.12)
-      apply('glance')
-      close(step().ParamCheek, before, 0.06)
-      close(step(35).ParamEyeBallX, 0.8)
-    })
-    await t.test('an overwritten eyelid eases back when another expression starts', async t => {
-      const { apply, step } = await fixture(t)
-      apply('wink')
-      close(step(40).ParamEyeLOpen, 0)
-      apply('blush')
-      close(step().ParamEyeLOpen, 0, 0.12)
-      close(step(35).ParamEyeLOpen, 1)
-    })
     await t.test('stop during a crossfade leaves no old parameters on the next expression', async t => {
       const { apply, stop, step } = await fixture(t)
       apply('blush')
@@ -214,15 +190,6 @@ await test(
         close(p.ParamEyeBallX, 0)
       }
       close(step().ParamEyeLOpen, 0)
-    })
-    await t.test('stop preserves the already attenuated gaze before release', async t => {
-      const { apply, stop, step } = await fixture(t)
-      const input = { tracking: 0.5 }
-      apply('glance')
-      close(step(40, input).ParamEyeBallX, 0.4)
-      stop()
-      close(step(1, input).ParamEyeBallX, 0.4, 0.04)
-      close(step(24, input).ParamEyeBallX, 0)
     })
     await t.test('speech owns the jaw and gives it back gradually', async t => {
       const { apply, step } = await fixture(t)

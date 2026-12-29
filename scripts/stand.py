@@ -81,7 +81,7 @@ class Desktop:
             state = "预加载失败，请检查模型和可用资源"
         else:
             state = "未加载"
-        p4 = " · 已请求 P4 模拟器" if self.options.p4 else ""
+        p4 = " · P4 仅预览，已跳过 USB 连接" if self.options.p4 else ""
         if self.p4:
             p4 = self.p4.status()
         return f"后台运行中{p4} · 本机模型{state}"
@@ -170,11 +170,11 @@ def main():
     actions.add_parser("status", help="查看后台桌面与本机模型状态")
     actions.add_parser("stop", help="退出本启动器创建的后台实例")
     worker = sys.argv[1:2] == ["_serve"]
-    launch = actions.add_parser("_serve" if worker else "start", help="后台启动桌面")
+    launch = actions.add_parser("_serve" if worker else "start", help="后台启动工作室")
     if worker:
         launch.add_argument("fd", type=int)
     launch.add_argument("--local", action="store_true", help="预加载工作室中已应用的本机模型")
-    launch.add_argument("--p4", action="store_true", help="同时打开 P4 选屏模拟器")
+    launch.add_argument("--p4", action="store_true", help="仅在工作室预览 P4，本次跳过 USB 实机连接")
     options = parser.parse_args()
     if worker:
         listener = socket.socket(fileno=options.fd)

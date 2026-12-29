@@ -124,7 +124,7 @@ button:disabled {
   opacity: 0.42;
   cursor: default;
 }
-#preset {
+.controls small {
   flex: 1;
 }
 select {

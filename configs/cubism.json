@@ -1,0 +1,11 @@
+{
+  "archive": "67064a7fb1812cf502f5c4a03bfe12cc638c75a621bb4acf06bb28763df06ba0",
+  "personal": "7d383de90a95793bbf42bcd1893100c33a6ba7b54620d511d6114a8e34fd93ec",
+  "entry": [
+    "export {CubismFramework} from './live2dcubismframework'",
+    "export {CubismUserModel} from './model/cubismusermodel'",
+    "export {CubismMatrix44} from './math/cubismmatrix44'",
+    "export {CubismModelSettingJson} from './cubismmodelsettingjson'",
+    "export {CubismMotion} from './motion/cubismmotion'"
+  ]
+}

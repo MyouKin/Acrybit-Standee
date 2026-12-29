@@ -16,10 +16,11 @@ from pathlib import Path, PurePosixPath
 from PIL import Image
 
 from backend.config import ID, LOCAL, ROOT, Profile
+from backend.persona.vrm import validate_vrm
 
 MAX_BYTES = 256 * 1024**2
 IMAGE = {".jpg", ".jpeg", ".png", ".webp"}
-ALLOWED = IMAGE | {".moc3", ".json", ".md"}
+ALLOWED = IMAGE | {".moc3", ".json", ".md", ".vrm"}
 DEFAULT_PERSONA = (ROOT / "configs/portrait.md").read_text().strip()
 
 
@@ -99,17 +100,23 @@ class Pack:
     greeting: str
     credit: str
     initial: Profile
+    upper_only: bool = False
 
     @classmethod
     def read(cls, root: Path):
         meta = read_json(root / "character.json")
         slug = meta["id"]
         kind = meta["kind"]
-        if not re.fullmatch(ID, slug) or kind not in ("portrait", "live2d", "procedural"):
+        upper_only = meta.get("upper_only", False)
+        if not isinstance(upper_only, bool):
+            raise ValueError("upper_only 必须为布尔值")  # noqa: TRY004 - file format validation
+        if not re.fullmatch(ID, slug) or kind not in ("portrait", "live2d", "procedural", "vrm"):
             raise ValueError("不支持该角色包")
         model = meta.get("model", "")
         if kind != "procedural" and not safe_path(root, model).is_file():
             raise ValueError("模型或立绘文件不存在")
+        if kind == "vrm" and Path(model).suffix.lower() != ".vrm":
+            raise ValueError("VRM 角色缺少入口")
         text = root / "persona.md"
         profile = Profile(
             name=meta["name"],
@@ -127,6 +134,7 @@ class Pack:
             str(meta.get("greeting", "我在。今天过得怎么样？"))[:160],
             str(meta.get("credit", ""))[:160],
             profile,
+            upper_only,
         )
 
     def describe(self, store):
@@ -143,6 +151,7 @@ class Pack:
             "name": profile.name,
             "preview": preview,
             "kind": self.kind,
+            "upper_only": self.upper_only,
             "model": self.model,
             "alt": self.alt,
             "greeting": self.greeting,
@@ -177,12 +186,12 @@ class Library:
     def existing(self, entries: list[tuple[str, bytes]]) -> Pack | None:
         # A second drop of the exact same source should recover the previous work.
         # A ZIP or directory is always a separate persona, even with identical artwork.
-        if len(entries) != 1 or Path(entries[0][0]).suffix.lower() not in IMAGE:
+        if len(entries) != 1 or Path(entries[0][0]).suffix.lower() not in IMAGE | {".vrm"}:
             return None
         content = entries[0][1]
         digest = hashlib.sha256(content).digest()
         for p in list(self.items.values()):
-            if p.kind == "portrait":
+            if p.kind in {"portrait", "vrm"}:
                 src = p.root / p.model
                 if src.is_file() and src.stat().st_size == len(content):
                     with src.open("rb") as f:
@@ -221,13 +230,21 @@ class Library:
             if meta.get("model"):
                 model = safe_path(directory, meta["model"])
             else:
-                choices = list(directory.rglob("*.model3.json")) or [
-                    entry for entry in directory.rglob("*") if entry.suffix.lower() in IMAGE
-                ]
+                vrms = [f for f in directory.rglob("*") if f.suffix.lower() == ".vrm"]
+                if len(vrms) > 1:
+                    raise ValueError("压缩包含有多个 VRM，请解压并选择其中一个 .vrm 文件")
+                choices = (
+                    list(directory.rglob("*.model3.json"))
+                    or vrms
+                    or [entry for entry in directory.rglob("*") if entry.suffix.lower() in IMAGE]
+                )
                 if len(choices) != 1:
-                    raise ValueError("请选择一张立绘或含有一个 model3.json 的完整文件夹或 ZIP")
+                    raise ValueError("请选择 VRM、立绘或包含一个 model3.json 的完整文件夹或 ZIP")
                 model = choices[0]
-            if model.suffix.lower() in IMAGE:
+            if model.suffix.lower() == ".vrm":
+                validate_vrm(model, directory / "original.png")
+                kind = "vrm"
+            elif model.suffix.lower() in IMAGE:
                 check_image(model)
                 kind = "portrait"
             else:

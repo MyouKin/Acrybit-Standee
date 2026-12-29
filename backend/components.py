@@ -8,6 +8,8 @@ import importlib
 import os
 import shutil
 import signal
+import subprocess
+import sys
 from typing import Literal
 
 from fastapi import HTTPException
@@ -55,9 +57,27 @@ class Components:
             }
             if shutil.disk_usage(ROOT).free < floor[request.component] * 1024**3:
                 raise HTTPException(409, "可用磁盘空间不足，请清理后重试")
-            commands = [str(ROOT / "scripts/setup.sh"), "--" + request.component]
-            if request.component == "demo":
-                commands.append("--accept-licenses")
+            if sys.platform == "linux" and (ROOT / "scripts/setup.sh").is_file():
+                commands = [str(ROOT / "scripts/setup.sh"), "--" + request.component]
+                if request.component == "demo":
+                    commands.append("--accept-licenses")
+            elif request.component == "tracker":
+                commands = [sys.executable, "-X", "utf8", str(ROOT / "scripts/setup_extras.py"), "face"]
+            elif (
+                request.component == "demo"
+                and (ROOT / "tools" / ("esbuild.exe" if os.name == "nt" else "esbuild")).is_file()
+            ):
+                commands = [
+                    sys.executable,
+                    "-X",
+                    "utf8",
+                    str(ROOT / "scripts/setup_demo_models.py"),
+                    "--accept-licenses",
+                ]
+            elif request.component == "demo" and (ROOT / "frontend/scripts/build-sdk.mjs").is_file():
+                commands = [sys.executable, str(ROOT / "scripts/desktop.py"), "demo", "--accept-licenses"]
+            else:
+                raise HTTPException(422, "当前安装包不含该制作组件，请参阅桌面跨平台说明")
             logs = LOCAL / "logs"
             logs.mkdir(mode=0o700, exist_ok=True, parents=True)
             # Environment from the application, no user-controlled flags, command or URL.
@@ -69,7 +89,8 @@ class Components:
                     env=env,
                     stdout=log,
                     stderr=asyncio.subprocess.STDOUT,
-                    start_new_session=True,
+                    start_new_session=os.name != "nt",
+                    creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
                 )
             self.job = proc
             self.which = request.component
@@ -102,12 +123,18 @@ class Components:
             if job and job.returncode is None:
                 self.status = "cancelling"
                 with contextlib.suppress(ProcessLookupError):
-                    os.killpg(job.pid, signal.SIGTERM)
+                    if os.name == "nt":
+                        job.terminate()
+                    else:
+                        os.killpg(job.pid, signal.SIGTERM)
                 try:
                     await asyncio.wait_for(job.wait(), 5)
                 except TimeoutError:
                     with contextlib.suppress(ProcessLookupError):
-                        os.killpg(job.pid, signal.SIGKILL)
+                        if os.name == "nt":
+                            job.kill()
+                        else:
+                            os.killpg(job.pid, signal.SIGKILL)
             if self.watcher:
                 await asyncio.gather(self.watcher, return_exceptions=True)
                 self.watcher = None

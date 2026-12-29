@@ -27,6 +27,10 @@ class Store:
                content TEXT NOT NULL, created INTEGER DEFAULT (unixepoch())
             );
             CREATE INDEX IF NOT EXISTS history ON turns(character, seq DESC);
+            CREATE TABLE IF NOT EXISTS performances (
+                id TEXT PRIMARY KEY, name TEXT NOT NULL, duration INTEGER NOT NULL,
+                payload TEXT NOT NULL, created INTEGER DEFAULT (unixepoch())
+            );
             CREATE TABLE IF NOT EXISTS motions (
                id TEXT PRIMARY KEY, character TEXT NOT NULL, name TEXT NOT NULL,
                payload TEXT NOT NULL, created INTEGER DEFAULT (unixepoch())
@@ -36,6 +40,27 @@ class Store:
     def close(self):
         with self.lock:
             self.db.close()
+
+    def save_performance(self, uid: str, name: str, duration: int, payload: str):
+        with self.lock, self.db:
+            self.db.execute(
+                "INSERT INTO performances (id,name,duration,payload) VALUES (?,?,?,?)",
+                (uid, name, duration, payload),
+            )
+
+    def performances(self):
+        with self.lock:
+            rows = self.db.execute("SELECT id,name,duration FROM performances ORDER BY rowid DESC")
+            return [dict(row) for row in rows]
+
+    def performance(self, uid: str):
+        with self.lock:
+            row = self.db.execute("SELECT payload FROM performances WHERE id=?", (uid,)).fetchone()
+            return row[0] if row else None
+
+    def delete_performance(self, uid: str):
+        with self.lock, self.db:
+            return self.db.execute("DELETE FROM performances WHERE id=?", (uid,)).rowcount
 
     def get(self, key: str, default=None):
         with self.lock:

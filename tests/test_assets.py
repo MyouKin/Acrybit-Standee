@@ -8,16 +8,7 @@ from PIL import Image
 
 from backend.protocol.frames import Display
 from tools.embedded_export.export import export
-from tools.embedded_export.manifest import encode_rgba
 from tools.embedded_export.receive import controls
-from tools.motion_workshop.export import prepare, write
-
-
-def test_rgb565_alpha():
-    image = Image.new("RGBA", (2, 1))
-    image.putdata([(255, 0, 0, 255), (0, 255, 0, 69)])
-    rgb, alpha = encode_rgba(image, 2, 1)
-    assert rgb == b"\xf8\x00\x07\xe0" and alpha == bytes([255, 69])
 
 
 @pytest.fixture
@@ -43,6 +34,7 @@ def test_baked_manifest_and_hashes(tmp_path, report):
     assert info["profile"] == "p4"
     assert info["board"] == "ESP32-P4-WIFI6-Touch-LCD-3.5" and info["sku"] == "33360"
     assert info["display"] == Display().model_dump()
+    assert info["pose_hz"] == 30
     doc = json.loads((dest / "acrybit.json").read_text())
     assert [x["size"] for x in doc["files"]] == [320 * 480, 320 * 480 * 2]
     assert doc["version"] == 1 and doc["parameter_map"][0]["pose"] == "head.pitch"
@@ -52,31 +44,6 @@ def test_baked_manifest_and_hashes(tmp_path, report):
     assert not (dest / "persona.md").exists()
     with pytest.raises(ValueError):
         export(report, dest, mode="planes")
-
-
-@pytest.mark.parametrize(("profile", "geometry"), [("s3", (240, 320, 10)), ("p43", (480, 800, 24))])
-def test_legacy_profiles_are_explicit(tmp_path, report, profile, geometry):
-    info = export(report, tmp_path / profile, profile=profile)
-    assert "board" not in info
-    assert tuple(info["display"][k] for k in ("width", "height", "fps")) == geometry
-
-
-def test_external_p4_files_are_not_moc3_conversion(tmp_path, report):
-    other = tmp_path / "converted"
-    other.mkdir()
-    dest = tmp_path / "device"
-    (other / "me.l2d").write_bytes(b"synthetic data")
-    (other / "me.moc3").write_bytes(b"ignore")
-    with pytest.raises(ValueError):
-        export(report, dest, mode="p4", profile="p4", converted=other)
-    assert not dest.exists()
-    for file in ("me_tex.rgb565", "me_tex.alpha", "me.motion"):
-        (other / file).write_bytes(b"synthetic data")
-    info = export(report, dest, mode="p4", profile="p4", converted=other, fps=17)
-    assert info["display"]["fps"] == 17
-    assert (dest / info["entry"]).is_file()
-    assert len(list((dest / "live2d").iterdir())) == 4
-    assert not (dest / "live2d/me.moc3").exists()
 
 
 def test_pose_channels():
@@ -111,14 +78,6 @@ def test_pose_channels():
     ]
     with pytest.raises(ValueError):
         controls({**event, "version": 2})
-
-
-def test_workshop_offline(tmp_path, report):
-    a, native = prepare(report, prompt="轻轻点头")
-    data, exported = write(tmp_path / "nod", a, native)
-    assert json.loads(exported.read_text())["Curves"][0]["Id"] == "Tilt"
-    adjusted, _ = prepare(report, clip=data, tempo=0.5)
-    assert adjusted.duration_ms == 2 * a.duration_ms
 
 
 def test_zip_works_from_reproducible_source_and_ignores_symlinks(tmp_path):

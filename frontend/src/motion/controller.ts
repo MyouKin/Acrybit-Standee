@@ -1,6 +1,7 @@
 import type { Behavior, Curve, Gesture, Motion, Parameter, Reaction } from '../network/types'
 import { applyGesture, type Action } from './gestures'
 import { Idle } from './idle'
+import type { Skeleton } from './performance'
 import {
   clamp,
   clampPose,
@@ -25,6 +26,12 @@ export type AnimationInputs = {
   speaking: boolean
 }
 export type Frame = {
+  skeleton?: Skeleton
+  blendshapes?: Record<string, number>
+  framing?: 'upper' | 'full'
+  playback?: boolean
+  resetPhysics?: boolean
+  restored?: Record<string, number>
   values: Map<string, number>
   weights: Map<string, number>
   pose: ReturnType<typeof neutral>
@@ -57,6 +64,7 @@ export class Controller {
   private attention = new Spring()
   private voiceLevel = new Spring()
   private next = 0
+  private idleSmile = true
   private springs = new Map<string, Spring>()
   private readonly smoothPose = new Map<string, Spring>()
   private weights = new Map<string, number>()
@@ -140,9 +148,20 @@ export class Controller {
         !!curves?.channels.has('eyes.left_open') ||
         !!curves?.channels.has('eyes.right_open')
       this.idle.update(p, now, dt, b, amp, this.state, follow, eyeAction)
-      if (this.state === 'idle' && now > this.next) {
-        if (this.next > 0) this.cue(Math.random() > 0.5 ? 'head_tilt' : 'smile', 0.34, 2200, 1, now)
-        this.next = now + (10000 + Math.random() * 19000) / b.tempo
+      if (
+        !this.debug.size &&
+        this.layers.gestures &&
+        this.state === 'idle' &&
+        this.emotion === 'neutral' &&
+        now > this.next
+      ) {
+        const first = !this.next
+        if (!first) {
+          // The P4 selects a smile above 32/127 after the character's amplitude is applied.
+          this.cue(this.idleSmile ? 'smile' : 'head_tilt', this.idleSmile ? 0.58 : 0.34, 2000, 1, now)
+          this.idleSmile = !this.idleSmile
+        }
+        this.next = now + ((first ? 5300 : 8300) + Math.random() * 3800) / b.tempo
       }
     }
     if (this.layers.emotion) {
@@ -181,7 +200,11 @@ export class Controller {
       p.head.pitch -= 0.16
       p.gaze.y -= 0.35
     }
-    if (this.layers.gestures) for (const a of this.actions) if (a.start <= now) applyGesture(p, a, now, amp)
+    if (this.layers.gestures) {
+      for (const a of this.actions) {
+        if (a.start <= now && !(this.debug.size && a.priority === 1)) applyGesture(p, a, now, amp)
+      }
+    }
     // Eyes acquire the target first. The head eases in, then the shoulders turn.
     if (follow) {
       const directed =

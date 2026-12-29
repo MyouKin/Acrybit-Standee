@@ -11,7 +11,41 @@ from urllib.parse import urlsplit
 
 import pytest
 
-from scripts.package import ROOT, build, sources
+from scripts.desktop import android_signing
+from scripts.package import ROOT, VERSION, build, check_versions, sources
+from scripts.portable import public_files
+
+
+def test_tag_signing_and_tracker_boundaries(tmp_path, monkeypatch):
+    check_versions("v" + VERSION)
+    with pytest.raises(ValueError, match="标签"):
+        check_versions("v" + VERSION + ".1")
+    store = tmp_path / "private.jks"
+    store.touch()
+    monkeypatch.setenv("ACRYBIT_KEYSTORE", str(store))
+    monkeypatch.setenv("ACRYBIT_KEY_ALIAS", "probe")
+    monkeypatch.setenv("ACRYBIT_STORE_PASSWORD", "fixture")
+    monkeypatch.delenv("ACRYBIT_KEY_PASSWORD", raising=False)
+    signing = android_signing(True)
+    assert signing["ACRYBIT_KEY_PASSWORD"] == "fixture"
+    with pytest.raises(SystemExit, match="KEYSTORE"):
+        android_signing(True)
+
+    app = tmp_path / "portable"
+    (app / "vision").mkdir(parents=True)
+    task = app / "vision/face_landmarker.task"
+    task.write_bytes(b"pinned")
+    manifest = {task.name: sha256(task.read_bytes()).hexdigest()}
+    public_files(app, manifest)
+    with pytest.raises(ValueError, match="私有"):
+        public_files(app, {})
+    task.write_bytes(b"altered")
+    with pytest.raises(ValueError, match="校验"):
+        public_files(app, manifest)
+    task.unlink()
+    shutil.copy(store, app)
+    with pytest.raises(ValueError, match="私有"):
+        public_files(app, {})
 
 
 def test_reproducible_archive_and_permissions(tmp_path):
@@ -40,6 +74,14 @@ def test_reproducible_archive_and_permissions(tmp_path):
                 ".psd",
                 ".moc3",
                 ".cmo3",
+                ".vrm",
+                ".acrysdk",
+                ".acrymotion",
+                ".vrma",
+                ".bvh",
+                ".task",
+                ".jks",
+                ".keystore",
                 ".onnx",
                 ".wasm",
                 ".sqlite3",
@@ -69,7 +111,12 @@ def test_private_data_and_symlinks_are_not_packed(tmp_path):
         target.write_text("private")
     assert list(sources(root)) == public
     link = root / "backend/outside.py"
-    link.symlink_to(secret)
+    try:
+        link.symlink_to(secret)
+    except OSError as exc:
+        if getattr(exc, "winerror", None) == 1314:
+            pytest.skip("This Windows account cannot create symlinks")
+        raise
     with pytest.raises(ValueError, match="outside"):
         list(sources(root))
     link.unlink()

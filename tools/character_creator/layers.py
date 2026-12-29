@@ -153,6 +153,7 @@ def prepare(psd: Path, source: Path, dest: Path, restore=True, mouth_proxy=True)
         page = ImageOps.pad(original, (side, side), method=Image.Resampling.LANCZOS, color=(0, 0, 0, 0))
     doc = PSDImage.new("RGB", (side, side), color=(255, 255, 255))
     accepted, skipped, edits = [], [], []
+    used_proxy = False
     face_width = next((l.width * ratio for l in model if role(l.name) == "face"), side * 0.12)
     overlap = np.zeros((side, side), np.float32)
     layers = []
@@ -175,6 +176,7 @@ def prepare(psd: Path, source: Path, dest: Path, restore=True, mouth_proxy=True)
                 edits.append("从原画的口部定位区提取线条")
         if part == "mouth" and mouth_proxy and cut.height < max(6, face_width * 0.04):
             cut, x, y = speech_aperture(cut, x, y, face_width)
+            used_proxy = True
             x, y = max(0, min(x, side - cut.width)), max(0, min(y, side - cut.height))
             edits.append("原画缺少张口差分，使用以原唇线为锚点的近似口腔网格")
         a = np.asarray(cut)[:, :, 3]
@@ -237,6 +239,7 @@ def prepare(psd: Path, source: Path, dest: Path, restore=True, mouth_proxy=True)
         "dropped": skipped,
         "operations": edits,
         "source_detail": restore,
+        "mouth_proxy": used_proxy,
         "warning": "闭唇原画没有牙齿或口腔内侧，张口仅能近似。",
     }
     dest.with_suffix(".layers.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2))

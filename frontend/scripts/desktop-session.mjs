@@ -8,7 +8,7 @@ import { existsSync, readFileSync, unlinkSync, mkdirSync, mkdtempSync, rmSync } 
 export const root = fileURLToPath(new URL('../..', import.meta.url))
 export const output = join(root, '.local/checks')
 const electron = createRequire(import.meta.url)('electron')
-export async function desktop(run, { home, scale = 1, extra = [], hidden = false } = {}) {
+export async function desktop(run, { home, scale = 1, extra = [] } = {}) {
   mkdirSync(output, { recursive: true, mode: 0o700 })
   const temporary = !home
   let passed = false
@@ -42,7 +42,7 @@ export async function desktop(run, { home, scale = 1, extra = [], hidden = false
         ...extra,
         join(root, 'desktop/main/index.cjs'),
       ],
-      env: { ...env, ACRYBIT_REVIEW: hidden ? 'yes' : 'no', ACRYBIT_SESSION: token, ACRYBIT_ORIGIN: origin },
+      env: { ...env, ACRYBIT_REVIEW: 'yes', ACRYBIT_SESSION: token, ACRYBIT_ORIGIN: origin },
     })
     const p = await app.firstWindow({ timeout: 12000 })
     p.setDefaultTimeout(8500)

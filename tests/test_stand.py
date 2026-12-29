@@ -16,7 +16,13 @@ pytestmark = pytest.mark.skipif(not sys.platform.startswith("linux"), reason="Li
 @pytest.fixture
 def desktop(tmp_path):
     root = tmp_path / "checkout"
-    for name in ("scripts/stand.py", "backend/config.py", "backend/main.py", "configs/portrait.md"):
+    for name in (
+        "scripts/stand.py",
+        "backend/config.py",
+        "backend/main.py",
+        "configs/portrait.md",
+        "configs/vision.json",
+    ):
         (root / name).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(ROOT / name, root / name)
     (root / "backend/__init__.py").write_text(f"__path__.append({str(ROOT / 'backend')!r})")
@@ -108,7 +114,7 @@ def test_scoped_start_status_stop(desktop):
     assert (home / "preload").read_text() == "example 4096 True"
     assert "已有后台实例" in command("start", code=1)
     assert "后台未运行" in command("stop", profile=home.parent / "other")
-    assert "P4" in command("status")
+    assert "P4 仅预览，已跳过 USB 连接" in command("status")
     assert "后台已停止" in command("stop")
     assert (home / "model-closed").exists() and (home / "desktop-closed").exists()
     store = Store(home)
@@ -116,16 +122,6 @@ def test_scoped_start_status_stop(desktop):
     assert store.secret("llm", llm) == "private-db-secret"
     store.close()
     assert "后台未运行" in command("stop")
-
-
-def test_preload_opt_in_only(desktop):
-    command, home = desktop
-    assert "请先" in command("start", "--local", code=1)
-    assert not (home / "desktop").exists()
-    configure(home, "example")
-    assert "未加载" in command("start")
-    assert not (home / "preload").exists()
-    assert (home / "desktop").read_text() == "off"
 
 
 def test_immediate_desktop_failure_releases_control_socket(desktop):

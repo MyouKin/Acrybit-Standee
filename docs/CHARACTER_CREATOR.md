@@ -108,6 +108,10 @@ PACK=/path/to/unpacked
 
 ## 输出和复查
 
+只有胸像的立绘可以在包内 `character.json` 顶层设置 `"upper_only": true`。工作室、桌宠及配对的帧终端会锁定上半身并隐藏底座和视角切换。切回普通角色时恢复此前的视角。该字段必须为布尔值，缺省为 `false`。
+
+制作 [P4 板载角色](WAVESHARE_P4_35.md#为自有角色构建板端版本)时，`poses.mjs` 从已安装的角色导出每视角 15 个透明姿态。请在 `guests.py` 中为每位胸像角色传入 `--upper-only 角色ID`。右手比耶仅适配新版明瑾的半身构图，其他胸像不会自动获得这个动作。
+
 | 内容 | 位置 |
 | --- | --- |
 | 运行工程和可直接导入的包 | `package/`、`Acrybit-<id>.zip` |
@@ -142,3 +146,16 @@ PY
 对话模型加载时优先使用可监测的 GPU。预算为 GGUF 文件大小加 650 MiB，再按每 10 个上下文 token 估计 1 MiB，最多按 32768 个计算。GPU 加速要求显存满足预算并保留 2800 MiB，系统内存保留 6000 MiB 并承担约三分之一预算。显存不足、无法监测 GPU 或选择 CPU 时，要求系统内存承担整份预算并额外保留 8704 MiB。视觉规划另计投影文件体积和 1200 MiB。模式在每次加载时选择。若要提前重选，可在工作室卸载后再发消息。选择「本机对话仅用 CPU」不影响 WebGL、视觉规划或拆层。
 
 制作期间约每 1.25 秒检查一次，系统可用内存低于 4608 MiB，或拆层期间显存低于 2400 MiB / 无法监测时，保护性停止本任务。只控制 Acrybit 启动的进程。进程外 CUDA 分配、其他任务突然占用、多 GPU 重映射或驱动异常仍可能产生竞争。保留进度后可稍后重试。不要同时用两份工程启动重负载任务。
+
+### 明瑾比耶分件
+
+仅适配 1254 × 1254 的明瑾半身比耶原稿。把原稿放在私有角色包的 `model/peace.png`。安装制作环境和分层权重后，在项目根目录离线重建。
+
+```bash
+M=.local/user/characters/myoukin/model
+D=.local/creator/peace-rig
+.venv/bin/python -c 'import sys; from pathlib import Path; from tools.character_creator.pipeline import separate; separate(Path(sys.argv[1]), Path(sys.argv[2]))' "$M/peace.png" "$D"
+.venv/bin/python tools/character_creator/peace.py "$M/peace.png" "$D/peace" "$M/peace"
+```
+
+在角色的 model3.json 顶层设置 `"AcrybitPeace": "peace/parts.json"`。保留 `peace/` 内全部六张 PNG 和布局 JSON。桌面运行时按布局绘制，板端导出时裁剪到各自的有效区域。手腕、袖口和表情的驱动在运行时完成，无需常驻推理。此流程保留日常动作的 Cubism 模型，不生成新的 moc3。

@@ -1,0 +1,76 @@
+{
+  "version": 1,
+  "OV5647": {
+    "ian": {
+      "luma": {
+        "ae": {
+          "weight": [
+            1, 2, 3, 2, 1,
+            1, 2, 3, 2, 1,
+            1, 2, 3, 2, 1,
+            1, 2, 3, 2, 1,
+            1, 2, 3, 2, 1
+          ]
+        }
+      }
+    },
+    "adn": {
+      "bf": [
+        {
+          "gain": 1,
+          "param": {
+            "level": 7,
+            "matrix": [1, 2, 1, 2, 4, 2, 1, 2, 1]
+          }
+        }
+      ]
+    },
+    "aen": {
+      "gamma": {
+        "use_gamma_param": true,
+        "luma_env": "ae.luma.avg",
+        "luma_min_step": 12.0,
+        "table": [
+          { "luma": 24.0, "gamma_param": 0.61 },
+          { "luma": 80.0, "gamma_param": 0.71 },
+          { "luma": 155.0, "gamma_param": 0.80 }
+        ]
+      },
+      "sharpen": [
+        {
+          "gain": 1,
+          "param": {
+            "h_thresh": 56, "l_thresh": 14,
+            "h_coeff": 0.4375, "m_coeff": 0.4375,
+            "matrix": [1, 2, 1, 2, 2, 2, 1, 2, 1]
+          }
+        }
+      ],
+      "contrast": [{ "gain": 1, "value": 128 }]
+    },
+    "acc": {
+      "saturation": [{ "color_temp": 0, "value": 126 }],
+      "ccm": {
+        "low_luma": {
+          "luma_env": "ae.luma.avg",
+          "threshold": 32,
+          "matrix": [
+             1.35, -0.19, -0.16,
+            -0.17,  1.27, -0.10,
+            -0.07, -0.28,  1.35
+          ]
+        },
+        "table": [
+          {
+            "color_temp": 0,
+            "matrix": [
+               1.72, -0.39, -0.33,
+              -0.34,  1.55, -0.21,
+              -0.14, -0.58,  1.72
+            ]
+          }
+        ]
+      }
+    }
+  }
+}

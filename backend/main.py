@@ -4,6 +4,7 @@ import asyncio
 import importlib.util
 import json
 import secrets
+import sys
 import zipfile
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -16,6 +17,7 @@ from fastapi.staticfiles import StaticFiles
 from PIL import UnidentifiedImageError
 
 from backend.behavior.motion import Adjustment, Submission, Workshop, motion3, retime, validate
+from backend.behavior.performance import MAX_CLIP_BYTES, register_performances
 from backend.components import Components, Install
 from backend.config import HOME, LOCAL, ROOT, Profile, SettingsUpdate
 from backend.llm.dialogue import Chat, Dialogue
@@ -26,9 +28,26 @@ from backend.persona.creator import PSD_LIMIT, Creator
 from backend.persona.packs import MAX_BYTES, Library, safe_path
 from backend.protocol.frames import Display
 from backend.protocol.gateway import DeviceGateway
+from backend.protocol.vmc import register_vmc
 from backend.resources import available
 from backend.speech.engine import ASR, ZH, Utterance, speech, transcribe
 from backend.storage.store import Store
+
+VISION = {
+    key: item["file"]
+    for key, item in json.loads((ROOT / "configs/vision.json").read_text(encoding="utf-8")).items()
+}
+
+
+def vision_file(filename: str) -> Path | None:
+    """Prefer the release's verified tracker; source installs download the same files on demand."""
+    if filename not in VISION.values() or Path(filename).name != filename:
+        return None
+    for directory in (ROOT / "vision", LOCAL / "downloads"):
+        path = directory / filename
+        if path.is_file() and path.resolve() == path:
+            return path
+    return None
 
 
 async def uploads(files: list[UploadFile], limit: int):
@@ -103,6 +122,9 @@ def create_app(root: Path = HOME, token: str | None = None):
         secret = conn.cookies.get("acrybit_session", "")
         return secrets.compare_digest(secret.encode(), token.encode())
 
+    register_vmc(app, authenticated, same_origin)
+    register_performances(app, store)
+
     @app.middleware("http")
     async def guard(request: Request, call_next):
         if not same_origin(request.headers):
@@ -118,6 +140,7 @@ def create_app(root: Path = HOME, token: str | None = None):
             return Response(status_code=400)
         limit = {
             "/api/import": MAX_BYTES + 1024**2,
+            "/api/performances": MAX_CLIP_BYTES,
             "/api/calibrate": 65 * 1024**2,
             "/api/transcribe": 4 * 1024**2,
         }.get(path, 2 * 1024**2)
@@ -177,6 +200,7 @@ def create_app(root: Path = HOME, token: str | None = None):
             "characters": [c.describe(store) for c in list(library.items.values())],
             "errors": library.errors,
             "sdk": model_ready(),
+            "production_tools": (ROOT / "scripts/setup.sh").is_file() and sys.platform == "linux",
             "creator": creator.installed(),
             "binder": creator.binder_installed(),
             "local_models": [{"id": i, "name": p.stem} for i, p in models().items()],
@@ -194,7 +218,9 @@ def create_app(root: Path = HOME, token: str | None = None):
                 "asr": whisper
                 and all((ASR / f).is_file() for f in ["model.bin", "tokenizer.json", "config.json"]),
             },
-            "tracker": (LOCAL / "downloads/face_landmarker.task").is_file(),
+            "tracker": vision_file(VISION["face"]) is not None,
+            "body_tracker": vision_file(VISION["body"]) is not None,
+            "hand_tracker": vision_file(VISION["hands"]) is not None,
         }
 
     @app.get("/api/components")
@@ -289,7 +315,7 @@ def create_app(root: Path = HOME, token: str | None = None):
         path = safe_path(pack(slug).root, name)
         if not path.is_file() or path.suffix == ".md":
             raise HTTPException(404)
-        return FileResponse(path)
+        return FileResponse(path, media_type="model/gltf-binary" if path.suffix.lower() == ".vrm" else None)
 
     @app.get("/api/creator/{slug}")
     def creator_progress(slug: str):
@@ -461,8 +487,11 @@ def create_app(root: Path = HOME, token: str | None = None):
 
     @app.get("/api/sdk/{filename}")
     def runtime(filename: str):
-        if filename == "face_landmarker.task" and (LOCAL / "downloads" / filename).is_file():
-            return FileResponse(LOCAL / "downloads" / filename, media_type="application/octet-stream")
+        if filename in VISION.values():
+            path = vision_file(filename)
+            if path is None:
+                raise HTTPException(404, "请先安装追踪组件")
+            return FileResponse(path, media_type="application/octet-stream")
         if not model_ready() or filename not in {"core.js", "runtime.js"}:
             raise HTTPException(404)
         return FileResponse(

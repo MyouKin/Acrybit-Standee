@@ -150,7 +150,9 @@ def run(opts, job: Path):
     validate_model(model)
     status(job, "pack", 81, "检查模型引用与角色包")
     text = (opts.persona or ROOT / "configs/portrait.md").read_text("utf-8-sig")
-    package(model, output, opts.name.strip(), opts.id, text, src, parts=bool(opts.parts))
+    layers = sorted_psd.with_suffix(".layers.json")
+    proxy = layers.exists() and json.loads(layers.read_text()).get("mouth_proxy") is True
+    package(model, output, opts.name.strip(), opts.id, text, src, parts=bool(opts.parts), mouth_proxy=proxy)
     creation = output / "creation"
     creation.mkdir(exist_ok=True)
     for p in [

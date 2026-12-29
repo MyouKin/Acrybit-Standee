@@ -7,5 +7,5 @@
 - `characters` 只提交可公开的元数据与内置测试角色。用户素材、SDK、模型、校准、日志、密钥及截图仅保存在被忽略的本机目录。官方样例与 SDK 需要使用者明确接受条款。不得提交生成的专有资源或依赖第三方镜像获取 Core。
 - `tools/character_creator` 只按显式命令导出独立角色包。`tools/device_simulator` 只通过 docs/PROTOCOL.md 的网络协议收发。两者均不依赖桌面私有实现。
 - Python 文件和线协议字段用 snake_case，TypeScript 变量用 camelCase，Vue 组件用 PascalCase，模型 ID 保持原值。接口变更同步更新协议文档、类型和测试。
-- 验证使用 `./scripts/test.sh`，图形检查使用 `./scripts/test.sh --gui`。依赖、运行方式和验证边界见 README、docs/TEST_REPORT.md。实际设备、测试替身和未经验证的能力要分开记录。
+- 验证使用 `./scripts/test.sh`。只运行无窗口测试，禁止弹出桌面窗口、浏览器或模拟器。依赖、运行方式和验证边界见 README、docs/TEST_REPORT.md。实际设备、测试替身和未经验证的能力要分开记录。
 - 每次完成调试后向用户提供本机启动、查状态、停止命令，并说明是否留有运行中的实例。当前 P4 联调用 `./start.sh start --local --p4`、`./start.sh status`、`./start.sh stop`。

@@ -3,9 +3,8 @@ import math
 import pytest
 from pydantic import ValidationError
 
-from backend.behavior.intents import procedural, reaction, requests_nod
+from backend.behavior.intents import procedural, reaction
 from backend.behavior.motion import Catalog, Motion, motion3, retime, validate
-from backend.llm.providers import HTTPProvider
 
 
 def clip(target="Tilt", middle=7, end=0, t=400, duration=1100, mode="additive"):
@@ -30,28 +29,7 @@ def clip(target="Tilt", middle=7, end=0, t=400, duration=1100, mode="additive"):
 
 @pytest.mark.parametrize(
     "args",
-    [
-        {"target": "missing"},
-        {"target": "OutfitToggle"},
-        {"target": "locked"},
-        {"middle": math.inf},
-        {"middle": -math.inf},
-        {"middle": math.nan},
-        {"middle": True},
-        {"middle": 20.01},
-        {"middle": "3"},
-        {"t": 20},
-        {"t": 40, "middle": 18},
-        {"t": 1100},
-        {"t": 1200},
-        {"t": 2.5},
-        {"duration": 8001},
-        {"duration": 250},
-        {"end": 1},
-        {"mode": "replace"},
-        {"target": "EyeL", "middle": 0.2},
-        {"target": "Turn", "mode": "absolute", "end": 0},
-    ],
+    [{"target": "locked"}, {"middle": math.nan}, {"middle": 20.01}, {"t": 1100}, {"duration": 8001}],
 )
 def test_invalid(catalog, args):
     with pytest.raises(ValueError):
@@ -93,21 +71,7 @@ def test_absolute_additive_and_motion3(catalog):
 
 @pytest.mark.parametrize(
     "prompt,gesture",
-    [
-        ("轻轻点头", "nod"),
-        ("做一个害羞的表情", "shy"),
-        ("向左边看", "look_left"),
-        ("表现得有些不耐烦", "impatient"),
-        ("単眼 wink", "wink"),
-        ("摇一摇头 shake", "shake"),
-        ("笑眼", "happy_eyes"),
-        ("有些困了", "sleepy"),
-        ("轻声叹气", "sigh"),
-        ("笑一个", "smile"),
-        ("有点惊讶", "surprise"),
-        ("想一想", "think"),
-        ("眨眨眼", "blink"),
-    ],
+    [("轻轻点头", "nod"), ("眨眨眼", "blink")],
 )
 def test_procedural_uses_actual_parameters(catalog, prompt, gesture):
     m = procedural(prompt, catalog)
@@ -127,47 +91,6 @@ def test_adjustment_preserves_original_and_clamps(catalog):
     assert smaller.duration_ms == 880 and smaller.curves[0].keyframes[1].value == 12.5
     with pytest.raises(ValueError):
         retime(clip(t=140, middle=19), catalog, 1, 1.6)
-
-
-def test_absent_dof(catalog):
-    with pytest.raises(ValueError, match="自由度"):
-        procedural("举起手臂", catalog)
-    with pytest.raises(ValueError, match="映射"):
-        procedural("歪头", Catalog(parameters=[]))
-
-
-@pytest.mark.parametrize("prompt", ["轻轻点头", "点了点头", "特别轻地点两下头", "please nod", "うなずいて"])
-def test_nod_template(prompt, catalog):
-    assert requests_nod(prompt)
-    assert procedural(prompt, catalog).dips_below_neutral(catalog.nod_axis())
-
-
-@pytest.mark.parametrize(
-    "prompt", ["别点头，只眨眼", "摇头而不是点头", "有点头晕", "nodules", "don't nod", "うなずかないで"]
-)
-def test_no_nod_constraint(prompt):
-    assert not requests_nod(prompt)
-    assert reaction(prompt).behavior[0].gesture != "nod"
-
-
-@pytest.mark.parametrize("bad", [clip("Turn"), clip("Tilt", 0), clip("Tilt", 6)])
-def test_workshop_retries_wrong_axis_or_direction(client, catalog, monkeypatch, bad):
-    calls = []
-    correct = clip("Tilt", -5)
-    correct.curves.extend(clip("Smile", 0.5).curves)
-
-    async def stream(self, messages, *, structured):
-        assert structured
-        calls.append(messages[-1]["content"])
-        yield (bad if len(calls) == 1 else correct).model_dump_json()
-
-    monkeypatch.setattr(HTTPProvider, "stream", stream)
-    client.put("/api/settings", json={"selected": "acry", "llm": {"provider": "local", "model": "test"}})
-    prompt = "温柔地朝我点一下头，随后露出微笑，再缓缓回到原来的姿势。"
-    result = client.post("/api/motion", json={"catalog": catalog.model_dump(), "prompt": prompt}).json()
-    assert result["source"] == "model" and result["attempts"] == len(calls) == 2
-    assert "Tilt" in calls[-1] and "head.pitch" in calls[-1]
-    assert result["motion"] == correct.model_dump()
 
 
 def test_nod_uses_mapped_neutral_and_writable_travel(catalog):

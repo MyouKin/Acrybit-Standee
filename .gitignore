@@ -11,6 +11,7 @@ __pycache__/
 .coverage
 node_modules/
 dist/
+dist-web/
 build/
 *.tsbuildinfo
 *.log
@@ -23,9 +24,21 @@ build/
 *.acry
 *.p4
 *.moc3
+*.vrm
+*.vrma
+*.bvh
+*.acrymotion
 *.cmo3
 *.psd
 *.psd2live
+*.jks
+*.keystore
+*.p12
+*.pem
+*.key
+*.mobileprovision
+*.apk
+*.aab
 *.model3.json
 **/live2dcubismcore*
 **/CubismSdkForWeb*
@@ -40,3 +53,5 @@ tools/character_creator/workspace/
 .DS_Store
 
 /Acrybit.desktop
+
+*.acrysdk

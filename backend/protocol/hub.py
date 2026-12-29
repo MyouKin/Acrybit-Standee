@@ -6,16 +6,17 @@ import hmac
 import json
 import secrets
 import time
+import zlib
 from dataclasses import dataclass, field
 from typing import Literal
 
 from fastapi import WebSocket, WebSocketDisconnect
 from pydantic import Field
 
-from backend.config import Schema
+from backend.config import ID, Schema
 from backend.protocol.frames import VERSION, Display, header
 from backend.protocol.pose import Label, PoseEvent
-from backend.protocol.serial_p4 import FOREGROUND_SIZE
+from backend.protocol.serial_p4 import FOREGROUND_SIZE, can_peace, valid_adjustment, valid_local
 
 
 class Hello(Schema):
@@ -36,6 +37,11 @@ class Button(Schema):
 class Framing(Schema):
     type: Literal["framing"]
     view: Literal["full", "upper"]
+
+
+class HostFraming(Framing):
+    upper_only: bool | None = Field(default=None, strict=True)
+    character: str = Field(default="", pattern=ID)
 
 
 class Touch(Schema):
@@ -84,10 +90,22 @@ class DisplayHub:
         self.code = secrets.token_hex(6).upper()
         self.host: WebSocket | None = None
         self.p4: asyncio.Queue[bytes] | None = None
+        self.p4_local = ""
+        self.p4_panel: dict | None = None
+        self.p4_motion: bytes | None = None
+        self.p4_action: bytes | None = None
+        self.p4_save: tuple[bytes, WebSocket] | None = None
+        self.p4_preview: tuple[bytes, WebSocket] | None = None
+        self.p4_snapshot: WebSocket | None = None
+        self.p4_rear = False
+        self.p4_snapshot_after = 0.0
+        self.p4_resident = False
         self.clients: set[Client] = set()
         self.owner_display = Display()
         self.options = self.owner_display.model_copy()
         self.view = "full"
+        self.upper_only = False
+        self.host_portrait = ""
         self.capabilities = {"gestures": [], "expressions": []}
         self.lock = asyncio.Lock()
 
@@ -103,35 +121,92 @@ class DisplayHub:
             "dropped": sum(c.dropped for c in self.clients),
         }
 
-    async def send_host(self, event):
+    async def adjustment_result(self, owner, frame, ok):
+        await self.send_host({"type": "p4cfg", "crc": zlib.crc32(frame[4:]), "ok": ok}, owner=owner)
+
+    async def adjust(self, ws, frame):
+        if self.p4 is None or not self.p4_local or not valid_adjustment(frame, self.p4_panel):
+            await self.adjustment_result(ws, frame, False)
+            return
+        if frame[7]:
+            if self.p4_save:
+                await self.adjustment_result(ws, frame, False)
+                return
+            self.p4_save = (frame, ws)
+            self.p4_preview = None
+        else:
+            self.p4_preview = (frame, ws)
+        if self.p4.empty():
+            self.p4.put_nowait(b"")
+
+    async def send_host(self, event, *, owner=None):
         async with self.lock:
-            if self.host:
+            if self.host and (owner is None or owner is self.host):
                 with contextlib.suppress(RuntimeError, WebSocketDisconnect, OSError):
-                    await self.host.send_json(event)
+                    if isinstance(event, bytes):
+                        await asyncio.wait_for(self.host.send_bytes(event), 0.4)
+                    else:
+                        await self.host.send_json(event)
+
+    async def request_snapshot(self, ws, frame):
+        if (
+            frame not in (b"P4PV", b"P4BG")
+            or not self.p4_resident
+            or self.p4 is None
+            or not self.p4_local
+            or not self.p4_panel
+            or not self.p4_panel.get("preview")
+            or (frame == b"P4BG" and not self.p4_panel.get("rear_preview"))
+            or self.p4_panel["asleep"]
+            or self.p4_snapshot is not None
+            or time.monotonic() < self.p4_snapshot_after
+        ):
+            await self.send_host(b"P4PV", owner=ws)
+            return
+        self.p4_snapshot = ws
+        self.p4_rear = frame == b"P4BG"
+        if self.p4.empty():
+            self.p4.put_nowait(b"")
+
+    async def finish_snapshot(self, owner, jpeg=b""):
+        if self.p4_snapshot is owner:
+            self.p4_snapshot = None
+            await self.send_host(b"P4PV" + jpeg, owner=owner)
 
     async def demand(self):
         await self.send_host(
             {
                 "type": "demand",
                 "p4": self.p4 is not None,
+                "p4_local": self.p4_local,
+                "p4_panel": self.p4_panel,
                 "frames": sum(c.hello.mode == "frames" for c in self.clients),
                 "poses": sum(c.hello.mode == "pose" for c in self.clients),
                 "display": self.options.model_dump(),
                 "view": self.view,
+                "upper_only": self.upper_only,
             }
         )
 
-    async def change_view(self, event):
+    async def change_view(self, event, *, host=False):
         # The shared frame stream has one composition. Never write a device action to user preferences.
-        framing = Framing.model_validate(event)
-        if framing.view == self.view:
+        framing = (HostFraming if host else Framing).model_validate(event)
+        locked = self.upper_only
+        if isinstance(framing, HostFraming) and framing.upper_only is not None:
+            self.upper_only = framing.upper_only
+            self.host_portrait = framing.character
+        view = "upper" if self.upper_only else framing.view
+        if view == self.view and locked == self.upper_only:
             return
-        self.view = framing.view
+        self.view = view
         await self.demand()
+        state = {"type": "framing", "view": self.view}
+        if self.upper_only:
+            state["upper_only"] = True
         for c in list(self.clients):
             if c.hello.mode == "frames":
                 with contextlib.suppress(TimeoutError, WebSocketDisconnect, RuntimeError, OSError):
-                    await c.transmit({"type": "framing", "view": self.view})
+                    await c.transmit(state)
 
     async def reset(self):
         self.code = secrets.token_hex(6).upper()
@@ -162,8 +237,41 @@ class DisplayHub:
                 if self.host is not ws or msg["type"] == "websocket.disconnect":
                     break
                 if (frame := msg.get("bytes")) is not None:
-                    if frame.startswith(b"P4FG"):
-                        if self.p4 is not None and len(frame) == FOREGROUND_SIZE:
+                    if frame.startswith((b"P4PV", b"P4BG")):
+                        await self.request_snapshot(ws, frame)
+                        continue
+                    if frame.startswith(b"P4CF"):
+                        await self.adjust(ws, frame)
+                        continue
+                    if frame.startswith((b"P4PS", b"P4UI")):
+                        if self.p4 is not None and self.p4_panel is not None:
+                            if frame[:4] == b"P4PS" and len(frame) == 28 and self.p4_local:
+                                self.p4_motion = frame[4:]
+                            elif (
+                                frame[:4] == b"P4UI"
+                                and len(frame) == 5
+                                and frame[4] & 3 != 3
+                                and (not frame[4] & 128 or frame[4] & 64)
+                                and (not frame[4] & 64 or can_peace(self.p4_panel))
+                            ):
+                                # Preserve wake requests and the latest explicit pose across panel edits.
+                                flags = frame[4]
+                                if self.p4_action:
+                                    flags |= self.p4_action[0] & 32
+                                    if not flags & 64:
+                                        flags |= self.p4_action[0] & 192
+                                self.p4_action = bytes([flags])
+                            else:
+                                continue
+                            # Motion is lossy. It must never evict calibration or a view change.
+                            if self.p4.empty():
+                                self.p4.put_nowait(b"")
+                        continue
+                    if frame.startswith((b"P4FG", b"P4LC")):
+                        valid = (frame[:4] == b"P4FG" and len(frame) == FOREGROUND_SIZE) or (
+                            self.p4_local and valid_local(frame, self.p4_panel)
+                        )
+                        if self.p4 is not None and valid:
                             if self.p4.full():
                                 self.p4.get_nowait()
                             self.p4.put_nowait(frame)
@@ -175,7 +283,7 @@ class DisplayHub:
                 elif (raw := msg.get("text")) and len(raw) < 16000:
                     event = json.loads(raw)
                     if event["type"] == "framing":
-                        await self.change_view(event)
+                        await self.change_view(event, host=True)
                     elif event["type"] == "capabilities":
                         self.capabilities = {
                             key: [v for v in event.get(key, []) if isinstance(v, str) and 0 < len(v) <= 180][
@@ -204,6 +312,10 @@ class DisplayHub:
         except (WebSocketDisconnect, RuntimeError, KeyError, ValueError, TypeError, OSError):
             pass
         finally:
+            if self.p4_snapshot is ws:
+                self.p4_snapshot = None
+            if self.p4_preview and self.p4_preview[1] is ws:
+                self.p4_preview = None
             if self.host is ws:
                 self.host = None
 
@@ -270,6 +382,7 @@ class DisplayHub:
                     "version": VERSION,
                     "display": self.options.model_dump(),
                     "view": self.view,
+                    "upper_only": self.upper_only,
                     "host": bool(self.host),
                     **self.shared(hello),
                 }
@@ -291,9 +404,11 @@ class DisplayHub:
                     self.options = self.owner_display.model_copy()
             for task in tasks:
                 task.cancel()
-            # Let the cancelled sender/reader finish even on an ASGI disconnect.
-            await asyncio.shield(asyncio.gather(*tasks, return_exceptions=True))
+            # ASGI can cancel this handler while we drain the reader/writer. Schedule
+            # the host notification before yielding so the last peer cannot leave
+            # the renderer producing frames forever after disconnect.
             if client:
-                await self.demand()
+                tasks.append(asyncio.create_task(self.demand()))
+            await asyncio.shield(asyncio.gather(*tasks, return_exceptions=True))
             with contextlib.suppress(RuntimeError, WebSocketDisconnect, OSError):
                 await ws.close()

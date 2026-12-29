@@ -3,7 +3,7 @@ const url = new URL('ws', import.meta.url)
 url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
 const formats = ['', 'jpeg', 'rgb565', 'png']
 
-async function decode(canvas, buffer) {
+async function decode(conn, buffer, valid) {
   const view = new DataView(buffer)
   const format = formats[view.getUint8(5)]
   const width = view.getUint16(12)
@@ -24,15 +24,19 @@ async function decode(canvas, buffer) {
   )
     throw Error('无效帧头')
 
-  if (canvas.width !== width || canvas.height !== height) {
-    canvas.width = width
-    canvas.height = height
+  const { canvas } = conn
+  function context() {
+    if (canvas.width !== width) canvas.width = width
+    if (canvas.height !== height) canvas.height = height
+    return canvas.getContext('2d', { alpha: false })
   }
-  const ctx = canvas.getContext('2d', { alpha: false })
   const pixels = new Uint8Array(buffer, 28)
   if (format === 'rgb565') {
     if (length !== width * height * 2) throw Error('RGB565 长度不符')
-    const image = ctx.createImageData(width, height)
+    const ctx = context()
+    if (conn.rgba?.width !== width || conn.rgba.height !== height)
+      conn.rgba = ctx.createImageData(width, height)
+    const image = conn.rgba
     const out = image.data
     for (let i = 0, j = 0; i < pixels.length; i += 2, j += 4) {
       const word = (pixels[i] << 8) | pixels[i + 1]
@@ -46,6 +50,7 @@ async function decode(canvas, buffer) {
     }
     ctx.putImageData(image, 0, 0)
   } else {
+    conn.rgba = undefined
     if (
       format === 'jpeg'
         ? view.getUint16(28) !== 0xffd8
@@ -55,7 +60,8 @@ async function decode(canvas, buffer) {
     const bitmap = await createImageBitmap(new Blob([pixels], { type: 'image/' + format }))
     try {
       if (bitmap.width !== width || bitmap.height !== height) throw Error('图像尺寸不符')
-      ctx.drawImage(bitmap, 0, 0)
+      // A retired connection must never resize or overwrite the phone's live canvas.
+      if (valid()) context().drawImage(bitmap, 0, 0)
     } finally {
       bitmap.close()
     }
@@ -118,7 +124,8 @@ export class Receiver {
   #connection
   #retry
 
-  constructor({ onState, onFrame, onStats, onReset, onWelcome, onFraming }) {
+  constructor({ onState, onFrame, onStats, onReset, onWelcome, onFraming, target }) {
+    this.target = target
     this.onState = onState
     this.onFrame = onFrame
     this.onStats = onStats
@@ -179,11 +186,12 @@ export class Receiver {
   #connect() {
     const ws = new WebSocket(url)
     ws.binaryType = 'arraybuffer'
-    const conn = (this.#connection = { ws, ready: false })
+    // Phones can decode directly into their display. The panel lab still needs
+    // a separate source for zoom, simulated latency, and side-by-side views.
+    const canvas = this.target ?? document.createElement('canvas')
+    const conn = (this.#connection = { ws, ready: false, canvas })
     const current = () => this.#connection === conn
     const valid = () => current() && ws.readyState === WebSocket.OPEN
-    // A delayed decode from a retired socket can only write its own canvas.
-    const canvas = document.createElement('canvas')
     let busy = false,
       host,
       meter,
@@ -216,12 +224,12 @@ export class Receiver {
               if (valid()) this.onStats(meter.sample())
             }, 1000)
             this.onWelcome(event.display)
-            this.onFraming?.(event.view || 'full')
+            this.onFraming?.(event.view || 'full', event.upper_only === true)
             if (!valid()) return
             host = Boolean(event.host)
             this.onState(host ? '已连接' : '等待渲染', host, false)
           } else if (event.type === 'framing' && conn.ready) {
-            this.onFraming?.(event.view)
+            this.onFraming?.(event.view, event.upper_only === true)
           } else if (event.type === 'pong' && conn.ready) {
             lastPong = performance.now()
             meter.pong(event)
@@ -234,7 +242,7 @@ export class Receiver {
         }
         if (!conn.ready || busy) throw Error('意外的图像帧')
         busy = true
-        const info = await decode(canvas, data)
+        const info = await decode(conn, data, valid)
         if (!valid()) return
         await this.onFrame(canvas, info, valid)
         if (!valid()) return

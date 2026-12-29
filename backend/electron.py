@@ -1,4 +1,4 @@
-"""Resolve the sandboxed Electron runtime for the launcher and GUI checks."""
+"""Resolve the sandboxed Electron runtime for development and portable builds."""
 
 import errno
 import os
@@ -89,6 +89,17 @@ def runtime_dir() -> Path:
                 staged.symlink_to(source)
             staged.replace(entry)
     return target
+
+
+def executable(platform: str | None = None) -> Path:
+    name = {
+        "win32": "electron.exe",
+        "darwin": "Electron.app/Contents/MacOS/Electron",
+        "linux": "electron",
+    }.get(platform or sys.platform)
+    if not name:
+        raise RuntimeError("此系统没有对应的桌面运行时，可用 --web 启动本机服务")
+    return runtime_dir() / name
 
 
 if __name__ == "__main__":

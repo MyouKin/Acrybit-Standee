@@ -12,22 +12,29 @@ import type {
   Profile,
 } from '../network/types'
 import { Microphone } from '../audio/speech'
-import { visuals, restoreVisuals } from '../compositor/scene'
+import { visuals, restoreVisuals, type Background } from '../compositor/scene'
 import { Stage, emptyCaps, metrics } from './stage'
+import { localSession, readScene, writeScene } from '../web/session'
 import kit from '../../../tools/device_simulator/waveshare.json'
 
 export type Panel =
-  'characters' | 'dialogue' | 'voice' | 'workshop' | 'scene' | 'sensors' | 'screen' | 'inspect' | 'components'
-export const kindName = { portrait: '静态立绘', live2d: 'Live2D', procedural: '程序化测试' }
-export const stateName: Record<string, string> = {
-  idle: '陪伴中',
-  listening: '正在听',
-  thinking: '思考中',
-  reacting: '互动中',
-  sleeping: '休息中',
-  speaking: '说话中',
-  user_absent: '等待中',
-}
+  | 'characters'
+  | 'dialogue'
+  | 'voice'
+  | 'workshop'
+  | 'scene'
+  | 'sensors'
+  | 'screen'
+  | 'inspect'
+  | 'components'
+  | 'perform'
+  | 'appearance'
+  | 'library'
+  | 'more'
+  | 'chat'
+export const kindName = { portrait: '静态立绘', live2d: 'Live2D', procedural: '程序化测试', vrm: '3D · VRM' }
+// Both URLs mount the same application. Only the server entry has a login session.
+export const standalone = document.querySelector('meta[name="acrybit-host"]') !== null
 export const desktop = !!window.stand
 
 export function createDesk() {
@@ -41,7 +48,7 @@ export function createDesk() {
       framed: false,
       composited: false,
       pin: false,
-      studio: false,
+      studio: true,
       fullscreen: false,
       wayland: false,
     } as WindowInfo,
@@ -49,9 +56,12 @@ export function createDesk() {
     device: null as Device | null,
     installation: null as Installation | null,
     requested: null as ComponentID | null,
-    tab: 'characters' as Panel,
+    tab: 'perform' as Panel,
+    sceneSection: '',
     drawer: false,
     corners: false,
+    comparing: false,
+    movingFigure: false,
     caps: markRaw(emptyCaps()),
     input: '',
     notice: '',
@@ -83,6 +93,29 @@ export function createDesk() {
     alive = true,
     checkInstall = 0,
     revision = 0
+  const local = standalone
+    ? localSession(
+        v,
+        () => stage,
+        item => {
+          ui.character = item
+          ui.caps = markRaw(stage.avatar?.capabilities ?? emptyCaps())
+          ui.available = true
+          ui.tab = 'perform'
+        },
+        () => (ui.tab = 'library'),
+        notify,
+      )
+    : undefined
+  watch(
+    () => ui.tab,
+    tab => {
+      ui.corners = false
+      if (stage) stage.solo = 'both'
+      if (tab !== 'components') ui.requested = null
+      if (tab === 'screen' && !local) void display()
+    },
+  )
   function notify(msg: string) {
     ui.notice = msg
     clearTimeout(noticeTime)
@@ -116,21 +149,24 @@ export function createDesk() {
     }
     if (!alive || id !== revision) return
     const old = ui.installation
-    ui.installation = job
-    if (['installing', 'cancelling'].includes(job.status)) {
-      checkInstall = window.setTimeout(() => void guard(installStatus), 1300)
-    } else if (job.status === 'done' && old?.status !== 'done') {
-      const data = await api<Data>('state')
+    if (job.status === 'done' && old?.status !== 'done') {
+      const data = await api<Data>('state').catch(error => {
+        if (alive && id === revision) checkInstall = window.setTimeout(() => void guard(installStatus), 3500)
+        throw error
+      })
       if (!alive || id !== revision) return
       Object.assign(ui.data!, {
         sdk: data.sdk,
         tracker: data.tracker,
+        body_tracker: data.body_tracker,
+        hand_tracker: data.hand_tracker,
         creator: data.creator,
         binder: data.binder,
         characters: data.characters,
         local_models: data.local_models,
       })
       Object.assign(ui.data!.speech, data.speech)
+      ui.installation = job
       if (ui.character)
         ui.character = ui.data!.characters.find(c => c.id === ui.character!.id) ?? ui.character
       if (job.name === 'demo' && data.sdk && pendingModel) {
@@ -151,24 +187,57 @@ export function createDesk() {
         }
       }
       if (old) notify('组件已就绪，可直接使用')
-    } else if (job.status === 'failed' && old?.status === 'installing') {
-      notify('组件安装未完成，可在工作室重试')
+    } else {
+      ui.installation = job
+      if (['installing', 'cancelling'].includes(job.status))
+        checkInstall = window.setTimeout(() => void guard(installStatus), 1300)
+      else if (job.status === 'failed' && old?.status === 'installing')
+        notify('组件安装未完成，可在工作室重试')
     }
+  }
+  async function prepareTracker(signal: AbortSignal) {
+    const current = ui.installation
+    if (current?.name !== 'tracker' || current.status !== 'installing')
+      await installStatus(json({ component: 'tracker' }))
+    signal.throwIfAborted()
+    if (ui.installation?.status === 'installing') {
+      await new Promise<void>((resolve, reject) => {
+        const unwatch = watch(
+          () => ui.installation,
+          job => {
+            if (job?.status === 'installing' && job.name === 'tracker') return
+            unwatch()
+            signal.removeEventListener('abort', cancel)
+            resolve()
+          },
+        )
+        function cancel() {
+          unwatch()
+          reject(signal.reason)
+        }
+        signal.addEventListener('abort', cancel, { once: true })
+      })
+    }
+    if (!ui.data?.tracker || !ui.data.body_tracker || !ui.data.hand_tracker)
+      throw Error('动捕模型未就绪，请检查网络并重试')
   }
   async function components(target: ComponentID) {
     ui.requested = target
     return studio(true, 'components')
   }
   async function studio(on = !ui.window.studio, tab?: Panel) {
+    if (!stage) return
     ui.extra = false
     ui.drawer = false
+    ui.clean = false
     if (tab) ui.tab = tab
     if (!on) {
       ui.corners = false
       stage.solo = 'both'
     }
     if (window.stand) ui.window = await window.stand.studio(on)
-    else ui.window.studio = on
+    else ui.window.studio = true
+    stage.setDevicePreview(ui.window.studio)
   }
   function say(line: string, ms = 4100) {
     clearTimeout(captionTime)
@@ -209,6 +278,7 @@ export function createDesk() {
   function pause() {
     stop()
     v.simulation = false
+    stage.director.idle()
     stage.scene.pause()
     notify('摄像头、麦克风和追踪已关闭')
   }
@@ -323,6 +393,11 @@ export function createDesk() {
       nextDrop = Array.from(files)
       return
     }
+    if (stage.director.queueFiles(Array.from(files))) return studio(true, 'perform')
+    if (local) {
+      if (files.length !== 1) throw Error('每次选择一个角色，或同批导入多个动作')
+      return local.open(files[0])
+    }
     importing = true
     try {
       await importNow(files)
@@ -335,7 +410,7 @@ export function createDesk() {
     const form = new FormData()
     let size = 0
     for (const file of Array.from(files)) {
-      if (file.webkitRelativePath && !/\.(png|jpg|jpeg|webp|json|moc3|md)$/i.test(file.name)) continue
+      if (file.webkitRelativePath && !/\.(png|jpg|jpeg|webp|json|moc3|md|vrm)$/i.test(file.name)) continue
       size += file.size
       form.append('files', file, file.webkitRelativePath || file.name)
     }
@@ -416,23 +491,57 @@ export function createDesk() {
       }
     }
   }
+  async function background(mode: Background, file?: File) {
+    if (mode === 'clear' && desktop && !ui.window.composited) {
+      notify(ui.window.framed ? '请先在设备页关闭系统边框' : '系统未开启窗口合成，保留原背景')
+      return
+    }
+    await stage.scene.background(mode, file)
+    if (!local && (stats.asleep || !stats.panelVisible || stats.panelMode)) stage.resetPanelPreview()
+  }
+  async function fullscreen() {
+    if (window.stand) ui.window = await window.stand.fullscreen()
+    else if (!document.fullscreenElement) await document.documentElement.requestFullscreen()
+    else await document.exitFullscreen()
+  }
+  async function pin() {
+    if (window.stand) ui.window = await window.stand.pin(!ui.window.pin)
+  }
   async function saveVisuals() {
     clearTimeout(saver)
+    saver = 0
+    if (local) {
+      if (!writeScene(v)) throw Error('本机存储不可用，当前设置仅在本次会话中有效')
+      return
+    }
     await api('visuals', json(v, 'PUT'))
   }
   async function start(canvas: HTMLCanvasElement) {
     try {
-      await login()
-      const [data, win] = await Promise.all([api<Data>('state'), window.stand?.info()])
-      if (!alive) return
-      if (win) ui.window = win
-      ui.data = data
-      void guard(installStatus)
-      Object.assign(v, restoreVisuals(data.visuals))
-      if (v.mode === 'clear' && win && !win.composited) v.mode = 'sky'
-      stage = new Stage(canvas, v, stats, notify, stop, () => {
-        void display()
-      })
+      if (local) {
+        Object.assign(v, restoreVisuals(readScene()))
+      } else {
+        await login()
+        const [data, win] = await Promise.all([api<Data>('state'), window.stand?.info()])
+        if (!alive) return
+        if (win) ui.window = win
+        ui.data = data
+        void guard(installStatus)
+        Object.assign(v, restoreVisuals(data.visuals))
+        if (v.mode === 'clear' && win && !win.composited) v.mode = 'sky'
+      }
+      stage = new Stage(
+        canvas,
+        v,
+        stats,
+        notify,
+        stop,
+        () => {
+          if (!local) void display()
+        },
+        standalone,
+      )
+      stage.setDevicePreview(ui.window.studio)
       watch(
         () => ui.clean,
         clean => {
@@ -449,6 +558,12 @@ export function createDesk() {
         },
         { deep: true },
       )
+      if (!alive) return
+      if (local) {
+        await local.init()
+        return
+      }
+      const data = ui.data!
       const first = data.characters.find(c => c.id === data.settings.selected)
       try {
         if (!first) throw new Error('未找到上次使用的角色')
@@ -463,10 +578,6 @@ export function createDesk() {
       }
       if (data.errors.length) notify('这些角色包需要修复 · ' + data.errors.join('、'))
       await display()
-      if (win?.openP4 && window.stand && ui.device) {
-        await studio(true, 'workshop')
-        window.stand.simulator(ui.device.code, true)
-      }
       poll = window.setInterval(() => {
         if (ui.window.studio && ui.tab === 'screen') void display()
         const mins = detail.value?.profile.behavior.proactive_minutes
@@ -490,7 +601,9 @@ export function createDesk() {
   function close() {
     if (!alive) return
     alive = false
-    if (saver) void fetch('/api/visuals', { ...json(v, 'PUT'), keepalive: true }).catch(() => {})
+    local?.dispose()
+    if (saver && local) writeScene(v)
+    if (saver && !local) void fetch('/api/visuals', { ...json(v, 'PUT'), keepalive: true }).catch(() => {})
     stop()
     stage?.close()
     clearTimeout(checkInstall)
@@ -500,6 +613,7 @@ export function createDesk() {
     clearTimeout(noticeTime)
   }
   return {
+    local,
     ui,
     v,
     stats,
@@ -514,6 +628,7 @@ export function createDesk() {
     report,
     display,
     installStatus,
+    prepareTracker,
     components,
     studio,
     stop,
@@ -526,6 +641,9 @@ export function createDesk() {
     upload,
     send,
     saveVisuals,
+    background,
+    fullscreen,
+    pin,
     start,
     close,
     say,

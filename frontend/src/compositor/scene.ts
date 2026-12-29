@@ -2,14 +2,19 @@ import { camera, CameraProvider, pattern } from '../camera/provider'
 import { FaceTracker } from '../camera/tracking'
 import { calibration, inverseQuad, type Viewer, type Intrinsics, type Point } from '../calibration/geometry'
 import { Warp, type Source } from '../calibration/warp'
+import { defaultLook, restoreLook } from './looks'
 import { Sky } from './sky'
 import { clamp, lerp } from '../motion/pose'
+import { boardSettings, parseBoard, rearCamera } from '../calibration/placement'
 
 export type Background =
   'sky' | 'dusk' | 'clear' | 'color' | 'picture' | 'video' | 'camera' | 'grid' | 'checker'
 export function visuals() {
   return {
     mode: 'sky' as Background,
+    p4Local: true,
+    board: boardSettings(),
+    look: defaultLook(),
     color: '#e1dcfd',
     base: true,
     subtitles: true,
@@ -73,6 +78,14 @@ export function restoreVisuals(raw: unknown): Visuals {
   if (typeof s.mode === 'string' && ['sky', 'dusk', 'clear', 'color', 'grid', 'checker'].includes(s.mode))
     v.mode = s.mode as Background
   if (typeof s.color === 'string' && /^#[0-9a-f]{6}$/i.test(s.color)) v.color = s.color
+  v.look = restoreLook(record(s.look))
+  if (s.board) {
+    try {
+      v.board = parseBoard(s.board)
+    } catch {
+      /* Keep defaults for a damaged local draft. */
+    }
+  }
   fields(v, s, { scale: [0.45, 2.5], offsetX: [-0.45, 0.45], offsetY: [-0.45, 1] })
   for (const role of ['front', 'rear'] as const) {
     const cfg = record(s[role])
@@ -119,12 +132,34 @@ export function restoreVisuals(raw: unknown): Visuals {
   return v
 }
 
+export function importSync(raw: unknown) {
+  const s = record(raw)
+  if (s.format !== 'acrybit-p4' || s.version !== 1 || s.width !== 320 || s.height !== 480)
+    throw Error('请选择 320 × 480 的 Acrybit P4 同步文件')
+  const board = parseBoard(s.board)
+  const input = record(s.camera)
+  const camera = rearCamera(restoreVisuals({ cal: input }).cal)
+  for (const [key, value] of Object.entries(camera)) {
+    if (key === 'intrinsics' && value && typeof value === 'object') {
+      if (
+        Object.entries(value).every(([k, v]) => JSON.stringify(v) === JSON.stringify(record(input[key])[k]))
+      )
+        continue
+    }
+    if (JSON.stringify(input[key]) !== JSON.stringify(value)) throw Error('同步文件的取景或镜头参数无效')
+  }
+  return { board, camera }
+}
+
 export class Scene {
   private sky = new Sky()
   private warp?: Warp
   private cameras: CameraProvider
   private source?: Source
   private front?: HTMLVideoElement
+  get frontVideo() {
+    return this.front
+  }
   private url = ''
   private generation = 0
   private sample = document.createElement('canvas')
@@ -203,7 +238,7 @@ export class Scene {
       return this.source
     }
   }
-  async startFront() {
+  async startFront(model?: ArrayBuffer) {
     this.stopFront()
     this.tracking = true
     this.changed()
@@ -213,7 +248,7 @@ export class Scene {
       this.tracker.start(e => {
         this.stopFront()
         this.warn(e)
-      })
+      }, model)
     } catch (e) {
       if ((e as Error).name === 'AbortError') return
       this.stopFront()
@@ -254,23 +289,26 @@ export class Scene {
     this.warmth = lerp(this.warmth, clamp(warm / (64 * 110)), 0.4)
     this.luminance = lerp(this.luminance, clamp(0.77 + (0.33 * brightness) / (255 * 64), 0.77, 1.12), 0.4)
   }
-  paint(ctx: CanvasRenderingContext2D, w: number, h: number, now: number, dt: number) {
-    const s = this.settings,
-      c = s.cal
+  track(now: number, dt: number): Viewer {
+    const s = this.settings
     if (this.front) void this.tracker.detect(this.front, now, s.orientation)
-    const v = this.tracker.update(c, dt, s.simulation ? s.eye : null)
+    return this.tracker.update(s.cal, dt, s.simulation ? s.eye : null)
+  }
+  paint(ctx: CanvasRenderingContext2D, w: number, h: number, now: number, viewer: Viewer) {
+    const s = this.settings
     if (s.mode === 'sky' || s.mode === 'dusk') {
       this.sky.draw(ctx, w, h, now, s.mode === 'dusk')
     } else if (s.mode === 'clear') {
       ctx.clearRect(0, 0, w, h)
     } else if (this.source && this.warp) {
       try {
-        const frame = this.warp.render(this.source, w, h, c, v)
+        const frame = this.warp.render(this.source, w, h, s.cal, viewer)
         if (frame) {
           ctx.drawImage(frame, 0, 0)
           if (s.match) this.matchLight(frame, now)
-        }
+        } else ctx.clearRect(0, 0, w, h)
       } catch {
+        ctx.clearRect(0, 0, w, h)
         this.warn('背景变换失败，已恢复默认场景')
         void this.background('sky')
       }

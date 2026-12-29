@@ -27,15 +27,20 @@ function hasCompositor() {
   }
 }
 const { display } = require('../../tools/device_simulator/waveshare.json')
-let prefs = { width: display.width, height: display.height, pin: false, framed: false }
-let openP4 = process.env.ACRYBIT_OPEN_P4 === '1'
+let prefs = {
+  width: display.width,
+  height: display.height,
+  pin: false,
+  framed: false,
+}
+const openP4 = process.env.ACRYBIT_OPEN_P4 === '1'
 try {
   Object.assign(prefs, JSON.parse(fs.readFileSync(stateFile, 'utf8')))
 } catch {}
 let main,
   device,
   composited = false,
-  studio = false
+  studio = true
 const trusted = url => {
   try {
     const u = new URL(url)
@@ -75,18 +80,17 @@ function dimensions() {
       : screen.getPrimaryDisplay().workArea
   const w = clamp(prefs.width, 240, area.width)
   const h = clamp(prefs.height, 320, area.height)
-  const height = studio ? Math.min(area.height, Math.max(h, 690)) : h
-  // Keep the prototype's 2:3 stage when the studio needs a taller tool area.
-  const preview = w === display.width && h === display.height ? Math.round((height * w) / h) : w
+  if (!studio) return { width: w, height: h }
   return {
-    width: studio ? Math.min(area.width, Math.max(910, preview + 538)) : w,
-    height,
+    width: clamp(prefs.editor?.width ?? 1110, 760, area.width),
+    height: clamp(prefs.editor?.height ?? 816, 560, area.height),
   }
 }
 function save() {
   if (!main || main.isDestroyed() || main.isFullScreen() || main.isMaximized()) return
   const b = main.getBounds()
-  if (!studio) Object.assign(prefs, b)
+  if (studio) prefs.editor = b
+  else Object.assign(prefs, b)
   fs.writeFileSync(stateFile, JSON.stringify(prefs), { mode: 0o600 })
 }
 function sizeWindow() {
@@ -94,8 +98,9 @@ function sizeWindow() {
   const d = dimensions(),
     b = main.getBounds(),
     a = screen.getDisplayMatching(b).workArea
-  const x = clamp(prefs.x ?? b.x, a.x, a.x + a.width - d.width)
-  const y = clamp(prefs.y ?? b.y, a.y, a.y + a.height - d.height)
+  const pos = studio ? prefs.editor : prefs
+  const x = clamp(pos?.x ?? a.x + (a.width - d.width) / 2, a.x, a.x + a.width - d.width)
+  const y = clamp(pos?.y ?? a.y + (a.height - d.height) / 2, a.y, a.y + a.height - d.height)
   main.setBounds({ ...d, x, y })
 }
 function openDevice(code, lab) {
@@ -103,21 +108,11 @@ function openDevice(code, lab) {
   const url = base + path + '#' + code
   const area = screen.getDisplayMatching(main.getBounds()).workArea
   const studioBounds = main.getBounds()
-  // Work in logical pixels. A 4K desktop at 250% has room for a single-column lab.
-  // Keep the saved stand size and position intact when arranging the two startup windows.
-  const arrange = openP4 && lab && studio && area.width >= 1280 && !main.isFullScreen()
-  if (arrange) {
-    studioBounds.width = clamp(studioBounds.width, 910, Math.max(910, area.width - 510))
-    const group = Math.min(area.width - 24, studioBounds.width + 18 + 1160)
-    studioBounds.x = area.x + Math.floor((area.width - group) / 2)
-    studioBounds.y = area.y + Math.max(0, Math.floor((area.height - studioBounds.height) / 2))
-    main.setBounds(studioBounds)
-  }
   const right = studioBounds.x + studioBounds.width + 18
-  const roomRight = area.x + area.width - right - (arrange ? 12 : 0)
+  const roomRight = area.x + area.width - right
   const roomLeft = studioBounds.x - area.x - 18
   const room = Math.max(roomRight, roomLeft)
-  const beside = lab && (arrange || room >= 820)
+  const beside = lab && room >= 820
   const width = Math.min(beside ? room : area.width, lab ? 1160 : 474)
   const height = Math.min(Math.max(510, area.height - 44), lab ? 850 : 820)
   if (device && !device.isDestroyed()) {
@@ -142,7 +137,12 @@ function openDevice(code, lab) {
     minHeight: 510,
     title: 'Acrybit · 模拟终端',
     autoHideMenuBar: true,
-    webPreferences: { partition: 'simulator', nodeIntegration: false, contextIsolation: true, sandbox: true },
+    webPreferences: {
+      partition: 'simulator',
+      nodeIntegration: false,
+      contextIsolation: true,
+      sandbox: true,
+    },
   })
   secure(device)
   device.webContents.session.setPermissionRequestHandler((_, __, cb) => cb(false))
@@ -156,8 +156,8 @@ async function openMain() {
   const alpha = composited && !prefs.framed
   const w = new BrowserWindow({
     ...dimensions(),
-    minWidth: 240,
-    minHeight: 320,
+    minWidth: studio ? 760 : 240,
+    minHeight: studio ? 560 : 320,
     title: 'Acrybit',
     frame: prefs.framed,
     transparent: alpha,
@@ -178,6 +178,9 @@ async function openMain() {
   })
   main = w
   secure(w)
+  for (const event of ['minimize', 'restore']) {
+    w.on(event, () => w.webContents.send('acrybit:minimized', event === 'minimize'))
+  }
   sizeWindow()
   w.on('close', () => {
     if (main === w) save()
@@ -223,8 +226,10 @@ ipcMain.handle('acrybit:window', async (event, cmd, value) => {
       main.webContents.setBackgroundThrottling(value !== true && process.env.ACRYBIT_REVIEW !== 'yes')
       break
     case 'studio':
-      if (!studio) save()
+      if (studio === (value === true)) break
+      save()
       studio = value === true
+      main.setMinimumSize(studio ? 760 : 240, studio ? 560 : 320)
       sizeWindow()
       break
     case 'frame': {
@@ -239,14 +244,13 @@ ipcMain.handle('acrybit:window', async (event, cmd, value) => {
       if (Number.isFinite(value?.width) && Number.isFinite(value?.height)) {
         prefs.width = clamp(value.width, 240, 2400)
         prefs.height = clamp(value.height, 320, 2400)
-        sizeWindow()
+        if (!studio) sizeWindow()
         save()
       }
       break
     case 'lab':
     case 'simulator':
       if (typeof value === 'string' && /^[0-9A-F]{12}$/.test(value)) openDevice(value, cmd === 'lab')
-      if (cmd === 'lab') openP4 = false
       break
     case 'close':
       main.close()

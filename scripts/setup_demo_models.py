@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import shutil
+import subprocess
 import zipfile
 from datetime import UTC, datetime
 from pathlib import Path
@@ -76,6 +78,28 @@ def install(archive: Path):
                 indent=2,
             )
         )
+        # Portable desktops carry just the native esbuild CLI. Same entry points as the source build.
+        cli = ROOT / "tools" / ("esbuild.exe" if os.name == "nt" else "esbuild")
+        if cli.is_file():
+            spec = json.loads((ROOT / "configs/cubism.json").read_text(encoding="utf-8"))
+            if spec["archive"] != SHA256:
+                raise ValueError("SDK 版本与启动器不匹配")
+            subprocess.run(
+                [
+                    str(cli),
+                    "--bundle",
+                    "--format=iife",
+                    "--target=es2022",
+                    "--global-name=AcrybitCubism",
+                    "--legal-comments=inline",
+                    "--loader=ts",
+                    "--outfile=../../runtime.js",
+                ],
+                check=True,
+                input="\n".join(spec["entry"]).encode("utf-8"),
+                cwd=sdk / "Framework/src",
+                creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
+            )
         publish(work / "demos", output / "demos")
         publish(sdk, output / "sdk")
     print("已安装 Cubism Web R5、Mao 和 Hiyori。本机私用文件位于 .local/ 下。")

@@ -1,6 +1,6 @@
 # Acrybit 第三方组件与素材说明
 
-记录日期为 2026-12-14。`scripts/package.py` 生成 UTF-8 源码包，不打包已安装的第三方代码、Node、Electron、Python 环境、编译产物、SDK、模型、样例资源、用户立绘、数据库或密钥。安装命令按需获取各自上游的独立发行物。下列内容帮助追溯本机使用的组件，不能替代随各发行物提供的完整许可证和 NOTICE。若再发布准备好的环境、固件、模型或包含依赖的二进制，需针对实际分发物另行审查许可、署名、素材使用范围及源码提供要求。
+更新日期为 2026-12-27。`scripts/package.py` 生成 UTF-8 源码包，不打包已安装的第三方代码、Node、Electron、Python 环境、编译产物、SDK、模型、样例资源、用户立绘、数据库或密钥。安装命令按需获取各自上游的独立发行物。下列内容帮助追溯本机使用的组件，不能替代随各发行物提供的完整许可证和 NOTICE。若再发布准备好的环境、固件、模型或包含依赖的二进制，需针对实际分发物另行审查许可、署名、素材使用范围及源码提供要求。
 
 ## Live2D
 
@@ -19,10 +19,10 @@ Live2D、Cubism 及相关标识属于 Live2D Inc.，Acrybit 是独立项目。Co
 | --- | --- | --- |
 | Electron | 45.7.0 MIT，另见 Chromium 等随附声明 | 桌面、安全隔离、媒体、WebGL |
 | Vue、@lucide/vue、qrcode-generator | 3.5.47 MIT、1.91.0 ISC、2.0.4 MIT | 界面、图标、本地生成配对码 |
-| [MediaPipe Tasks Vision](https://github.com/google-ai-edge/mediapipe) | 1.4.0 Apache-2.0 | 本机 WASM、Face Landmarker |
+| [MediaPipe Tasks Vision](https://github.com/google-ai-edge/mediapipe) | 1.4.0 Apache-2.0 | 本机 WASM、面部、姿态和手部识别 |
 | Vite、@vitejs/plugin-vue、esbuild | 8.4.3、6.1.1、0.28.2，MIT | 前端构建、本地 SDK 封装 |
 | TypeScript、vue-tsc、tsx、@types/node | 5.9.3 Apache-2.0，3.4.1、4.23.16、26.6.12 MIT | 类型、脚本及前端测试 |
-| Playwright Core、Prettier | 1.66.0 Apache-2.0、3.10.3 MIT | Electron GUI 验证、格式化 |
+| Playwright Core、Prettier | 1.66.0 Apache-2.0、3.10.3 MIT | 开发工具与格式化 |
 | FastAPI、Pydantic | 0.168.0、2.14.4，MIT | 本机 API、数据边界 |
 | Uvicorn、WebSockets、HTTPX | 0.56.0、17.4、0.29.0，BSD-3-Clause | 会话、设备和推理流 |
 | python-multipart、opencv-python-headless | 0.0.34、4.14.0.94，Apache-2.0 | 本机导入、棋盘格标定 |
@@ -31,6 +31,14 @@ Live2D、Cubism 及相关标识属于 Live2D Inc.，Acrybit 是独立项目。Co
 | pytest、pytest-asyncio、httpx2、ruff、imageio-ffmpeg | 9.2.0 MIT、1.5.0 Apache-2.0、2.18.1 BSD-3-Clause、0.17.7 MIT、0.8.2 BSD-2-Clause | 测试、格式、合成测试视频。FFmpeg 二进制以实际构建许可为准 |
 
 本机启动辅助使用官方 Node.js 26.15.0 Linux x64 发行包（MIT 和附带第三方许可），系统已有满足要求的 Node 和 npm 时直接使用。uv 缺失时项目内引导 0.13.12（MIT 或 Apache-2.0）。浏览器、编解码器、CUDA 组件和操作系统库有各自的第三方声明。
+
+## 3D、网页与移动平台
+
+- [Three.js](https://github.com/mrdoob/three.js) 0.188.0、[three-vrm 与 three-vrm-animation](https://github.com/pixiv/three-vrm) 3.7.0，MIT。用于人形角色、MToon、BVH、VRMA 和 WebXR。用户导入的 VRM、动作数据集和商品模型各有独立授权，发行物不含这些私人素材。
+- idb 8.0.4，ISC。image-size 2.4.0 和 fflate 0.8.4，MIT。用于浏览器持久化、输入尺寸检查和本机 ZIP 读取。@resvg/resvg-js 2.6.2，MPL-2.0，构建时生成应用图标。
+- [Capacitor](https://github.com/ionic-team/capacitor) 8.7.2，MIT。Android 使用 [usb-serial-for-android](https://github.com/mik3y/usb-serial-for-android) 3.12.0，MIT。AndroidX 依实际解析版本附带许可。Gradle Wrapper 8.14.3、Android Gradle Plugin 及 JDK 是构建工具。SDK 需由构建者接受 [Android SDK 条款](https://developer.android.com/studio/terms)。
+- 可选便携包使用 uv 提供的 CPython 3.12.16 独立发行物及其随附声明。目标平台的 esbuild 命令行按 npm 锁文件验证，用于用户主动安装 SDK 后在本机打包 Framework。网页和 APK 内置 licenses.txt，桌面保留 Electron、Python、esbuild 和依赖的许可文件。官方 Live2D 组件不随上述包分发。
+- 人脸、[Pose Landmarker Lite](https://ai.google.dev/edge/mediapipe/solutions/vision/pose_landmarker) 和[手部识别](https://ai.google.dev/edge/mediapipe/solutions/vision/hand_landmarker)使用 Google 发布的任务包。[版本配置](configs/vision.json)固定下载地址和 SHA-256。轻量网页在授权操作时按需获取，带识别组件的本机离线包包含三份任务文件。测试使用的公开参考帧见 [MediaPipe 视觉测试资料](https://github.com/google-ai-edge/mediapipe/blob/master/mediapipe/tasks/testdata/vision/BUILD)，未随包分发。
 
 ## 语音、追踪与推理
 
@@ -58,3 +66,7 @@ Live2D、Cubism 及相关标识属于 Live2D Inc.，Acrybit 是独立项目。Co
 制作工具的其他依赖由 [独立锁文件](tools/character_creator/uv.lock) 指定，包括 psd-tools 1.14.2、PyTorch 2.11.0+cu130、torchvision 0.26.0+cu130、bitsandbytes 0.49.2、diffusers 0.37.0 和 transformers 5.0.0。它们及 NVIDIA 运行组件保留上游许可。制作权重的完整提交及逐文件校验见 [models.json](tools/character_creator/models.json)。
 
 [研究来源与接口](docs/REFERENCES.md) 还列出未集成的项目。特别是未复制无明确许可的 Live2D-AutoRig 或 P4 转换器内容，未引入 MintoAI AutoRig，未发布 P4 的非商业授权代码或模型。用户的原始画作、角色 ZIP、工程、预览和设备资产均为独立本机文件。
+
+## 离线动捕
+
+桌面离线版、离线 Web 和完整 APK 随附 Google MediaPipe 的原版 Face Landmarker、Pose Landmarker Lite、Hand Landmarker，版本均为 float16/1。下载地址与摘要见 [vision.json](configs/vision.json)。遵循上游[许可说明](https://github.com/google-ai-edge/mediapipe/issues/6355#issuecomment-5997480830)，发行包的 `licenses.txt` 收录 Apache License 2.0 和 MediaPipe NOTICE。角色模型和 Live2D 官方运行组件由使用者在本机提供。

@@ -10,7 +10,7 @@ usage(){
   --speech    中文和日文朗读、Whisper tiny 本地语音输入
   --small     安装 Whisper small（中日文）
   --sense     安装 SenseVoice（中文优先）
-  --tracker   前摄 Face Landmarker
+  --tracker   前摄人脸、身体与手指追踪
   --demo --accept-licenses   已阅读并同意官方许可，安装 Cubism Web R5、Mao、Hiyori
   --binder    已有 See-through PSD 或 PNG 分件时只安装绑定工具，无需下载 GPU 拆层模型
   --creator   安装独立的角色制作环境与 NF4 权重，建议预留 25 GiB 磁盘

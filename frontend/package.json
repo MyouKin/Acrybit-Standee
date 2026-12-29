@@ -1,24 +1,35 @@
 {
   "name": "acrybit",
   "productName": "Acrybit",
-  "version": "0.2.0",
+  "version": "0.5.0",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "vite --host 127.0.0.1",
-    "build": "node scripts/build-sdk.mjs && vite build",
+    "build": "node scripts/build-sdk.mjs && vite build && node scripts/build-pwa.mjs",
     "check": "vue-tsc --noEmit",
     "test": "node --import tsx --test tests/*.test.ts",
-    "gui": "node tests/gui.mjs"
+    "build:web": "vite build --mode standalone && node scripts/build-pwa.mjs --standalone"
   },
   "dependencies": {
+    "@capacitor/android": "8.7.2",
+    "@capacitor/core": "8.7.2",
     "@lucide/vue": "1.91.0",
     "@mediapipe/tasks-vision": "1.4.0",
+    "@pixiv/three-vrm": "3.7.0",
+    "@pixiv/three-vrm-animation": "3.7.0",
+    "fflate": "0.8.4",
+    "idb": "8.0.4",
+    "image-size": "2.4.0",
     "qrcode-generator": "2.0.4",
+    "three": "0.188.0",
     "vue": "3.5.47"
   },
   "devDependencies": {
+    "@capacitor/cli": "8.7.2",
+    "@resvg/resvg-js": "2.6.2",
     "@types/node": "^26.0.0",
+    "@types/three": "0.188.0",
     "@vitejs/plugin-vue": "6.1.1",
     "electron": "45.7.0",
     "esbuild": "0.28.2",

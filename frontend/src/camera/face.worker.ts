@@ -1,16 +1,16 @@
 /// <reference lib="webworker" />
 import { FaceLandmarker, FilesetResolver } from '@mediapipe/tasks-vision'
+import { orientedCanvas, visionOptions } from './vision'
 const scope = self as unknown as DedicatedWorkerGlobalScope
 let tracker: FaceLandmarker
-const canvas = new OffscreenCanvas(1, 1)
-const ctx = canvas.getContext('2d')!
+const orient = orientedCanvas()
 scope.onmessage = async event => {
   const { image, t, angle, mirror, flip } = event.data
   try {
     if (!image) {
-      const files = await FilesetResolver.forVisionTasks(location.origin + '/wasm', true)
+      const files = await FilesetResolver.forVisionTasks(new URL('../wasm', location.href).href, true)
       tracker = await FaceLandmarker.createFromOptions(files, {
-        baseOptions: { modelAssetPath: location.origin + '/api/sdk/face_landmarker.task', delegate: 'CPU' },
+        baseOptions: visionOptions('face_landmarker.task', event.data.model),
         runningMode: 'VIDEO',
         numFaces: 1,
         outputFaceBlendshapes: true,
@@ -19,16 +19,8 @@ scope.onmessage = async event => {
       scope.postMessage({ ready: true })
       return
     }
-    const turned = angle % 180 !== 0
-    const w = turned ? image.height : image.width,
-      h = turned ? image.width : image.height
-    if (canvas.width !== w) canvas.width = w
-    if (canvas.height !== h) canvas.height = h
-    ctx.resetTransform()
-    ctx.translate(w / 2, h / 2)
-    ctx.scale(mirror ? -1 : 1, flip ? -1 : 1)
-    ctx.rotate((angle * Math.PI) / 180)
-    ctx.drawImage(image, -image.width / 2, -image.height / 2)
+    const canvas = orient(image, { angle, mirror, flip })
+    const { width: w, height: h } = canvas
     const result = tracker.detectForVideo(canvas, t)
     const pts = result.faceLandmarks[0]
     if (!pts) {

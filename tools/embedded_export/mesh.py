@@ -7,6 +7,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 import numpy as np
@@ -14,6 +15,7 @@ from PIL import Image
 
 from backend.config import LOCAL, ROOT
 from backend.persona.packs import read_json, safe_path, validate_model
+from tools.embedded_export.atlas import pack_texture, remap_snapshot
 from tools.embedded_export.manifest import BASIS
 
 HERE = Path(__file__).resolve().parent
@@ -74,6 +76,7 @@ def check_mesh(path: Path, texture_count: int):
             raise ValueError("此网格名不适合导出为 C 数据")
         if d.get("inverted") or d.get("color_blend") or d.get("alpha_blend"):
             raise ValueError("当前适配器仅支持普通混合和正向遮罩，请改用主机渲染或姿态平面")
+    return data
 
 
 def generate(package: Path, root: Path, review: Path, info: dict, texture: int, triangles: int):
@@ -82,15 +85,38 @@ def generate(package: Path, root: Path, review: Path, info: dict, texture: int, 
     if info["model"] != meta["id"]:
         raise ValueError("角色与姿态采样不匹配")
     model = safe_path(package, meta["model"])
-    textures = [safe_path(model.parent, s) for s in read_json(model)["FileReferences"]["Textures"]]
+    manifest = read_json(model)
+    textures = [safe_path(model.parent, s) for s in manifest["FileReferences"]["Textures"]]
     if not 0 < len(textures) <= 4:
         raise ValueError("此导出档支持 1 到 4 张纹理")
     folder = root / "el2d"
     folder.mkdir()
+    extra_smile = (review / "grin.drawables.json").is_file()
+    with tempfile.TemporaryDirectory(dir=root) as working:
+        mapping = None
+        if manifest.get("AcrybitFace") == "psd2live-proxy-v1" and len(textures) == 1:
+            neutral = check_mesh(safe_path(review, "neutral.drawables.json"), 1)
+            with Image.open(textures[0]) as page:
+                packed = pack_texture(page, neutral, texture)
+            if packed:
+                atlas, mapping = packed
+                textures = [Path(working) / "atlas.png"]
+                atlas.save(textures[0])
+        out = _generate_source(
+            textures, folder, review, texture, triangles, extra_smile, Path(working), mapping
+        )
+    _finish(folder, info, texture, out, extra_smile)
+
+
+def _generate_source(textures, folder, review, texture, triangles, extra_smile, working, mapping):
 
     def snapshot(name):
         path = safe_path(review, name + ".drawables.json")
-        check_mesh(path, len(textures))
+        data = check_mesh(path, len(textures))
+        if mapping:
+            remap_snapshot(data, mapping)
+            path = working / path.name
+            path.write_text(json.dumps(data))
         return str(path)
 
     args = [
@@ -109,8 +135,12 @@ def generate(package: Path, root: Path, review: Path, info: dict, texture: int, 
     ]
     for tex in textures:
         args.extend(["--texture", str(tex)])
+    # Older reviews used "smile" for the first native expression, which might
+    # be a different emotion or include speech. Use only the isolated closed-lip pose.
     for state in BASIS:
         args.extend(["--state-snapshot", state + "=" + snapshot(state)])
+    if extra_smile:
+        args.extend(["--state-snapshot", "smile=" + snapshot("grin")])
     if triangles:
         args.extend(
             [
@@ -125,7 +155,16 @@ def generate(package: Path, root: Path, review: Path, info: dict, texture: int, 
     proc = subprocess.run(args, capture_output=True, text=True, timeout=150, check=False)
     if proc.returncode:
         raise ValueError("EL2D 生成失败，可不指定三角形预算后重试。" + proc.stderr[-300:])
-    out = json.loads(proc.stdout)
+    return json.loads(proc.stdout)
+
+
+def _finish(folder, info, texture, out, extra_smile):
+    if extra_smile:
+        header = folder / "avatar.h"
+        declaration = "extern const el2d_mesh_model avatar_smile;"
+        header.write_text(
+            header.read_text().replace(declaration, declaration + "\n#define ACRYBIT_SMILE_BASIS 1")
+        )
     for file in ["pose_adapter.c", "pose_adapter.h"]:
         shutil.copyfile(HERE / file, folder / file)
     for f in ["NOTICE", "LICENSE"]:
@@ -140,7 +179,7 @@ def generate(package: Path, root: Path, review: Path, info: dict, texture: int, 
     info.update(
         runtime="el2d-lite",
         commit=(WORK / "revision").read_text().strip(),
-        state_basis=list(BASIS),
+        state_basis=[*BASIS, "smile"] if extra_smile else list(BASIS),
         texture_limit=texture,
         triangles=out["lod"].get("output_total_triangles", out["crop"]["output_total_triangles"]),
         original_triangles=out["crop"]["original_total_triangles"],

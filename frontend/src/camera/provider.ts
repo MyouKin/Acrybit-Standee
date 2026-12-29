@@ -39,11 +39,16 @@ export class CameraProvider {
     const generation = this.generations[role]
     const request = this.next.then(async () => {
       if (!navigator.mediaDevices?.getUserMedia) throw new Error('系统没有提供摄像头接口')
-      const defaultId = (await devices())[0]?.deviceId
+      const cameras = await devices()
+      const defaultId = cameras[0]?.deviceId
+      const facing = role === 'rear' ? 'environment' : 'user'
       const id = settings.id || defaultId
-      const shared = [...this.streams].find(
-        item => item.stream.getVideoTracks()[0].getSettings().deviceId === id || (!id && !item.settings.id),
-      )
+      const shared = [...this.streams].find(item => {
+        const track = item.stream.getVideoTracks()[0].getSettings()
+        if (settings.id) return track.deviceId === settings.id
+        if (track.facingMode && cameras.length > 1) return track.facingMode === facing
+        return track.deviceId === id || (!id && !item.settings.id)
+      })
       if (generation !== this.generations[role]) throw new DOMException('已取消', 'AbortError')
       if (shared) {
         shared.users.add(role)
@@ -51,6 +56,7 @@ export class CameraProvider {
       }
       const stream = await navigator.mediaDevices.getUserMedia({
         video: {
+          facingMode: settings.id ? undefined : { ideal: facing },
           deviceId: settings.id ? { exact: settings.id } : undefined,
           width: { ideal: settings.width },
           height: { ideal: settings.height },

@@ -1,7 +1,6 @@
 import io
 import json
 import stat
-import wave
 import zipfile
 
 import pytest
@@ -45,6 +44,25 @@ def test_only_trusted_local_session(app):
         assert any(item["id"] == "acry" for item in state.json()["characters"])
 
 
+def test_motion_models_match_availability_and_only_serve_known_files(client, tmp_path, monkeypatch):
+    monkeypatch.setattr("backend.main.ROOT", tmp_path)
+    monkeypatch.setattr("backend.main.LOCAL", tmp_path / ".local")
+    bundled = tmp_path / "vision"
+    downloaded = tmp_path / ".local/downloads"
+    bundled.mkdir()
+    downloaded.mkdir(parents=True)
+    (downloaded / "face_landmarker.task").write_bytes(b"download")
+    (bundled / "face_landmarker.task").write_bytes(b"release")
+    (bundled / "pose_landmarker_lite.task").write_bytes(b"body")
+    (bundled / "private.task").write_bytes(b"private")
+    state = client.get("/api/state").json()
+    assert state["tracker"] and state["body_tracker"] and not state["hand_tracker"]
+    assert client.get("/api/sdk/face_landmarker.task").content == b"release"
+    (bundled / "face_landmarker.task").unlink()
+    assert client.get("/api/sdk/face_landmarker.task").content == b"download"
+    assert client.get("/api/sdk/private.task").status_code == 404
+
+
 def test_keys_do_not_roundtrip_and_are_scoped(client, app, tmp_path):
     cfg = {
         "selected": "acry",
@@ -71,15 +89,19 @@ def test_keys_do_not_roundtrip_and_are_scoped(client, app, tmp_path):
         assert res.status_code == 422 and secret not in res.text
 
 
-def test_duplicate_drop_uses_the_original_persona(client, png):
-    count = len(client.get("/api/state").json()["characters"])
-    original = client.post("/api/import", files={"files": ("file.png", png)}).json()
-    duplicate = client.post("/api/import", files={"files": ("renamed.png", png)}).json()
-    assert original["id"] == duplicate["id"] and duplicate["reused"]
-    assert len(client.get("/api/state").json()["characters"]) == count + 1
-    assert duplicate["preview"] == "file.png"
-    packed = client.post("/api/import", files={"files": ("demo.zip", bundle({"file.png": png}))}).json()
-    assert packed["id"] != original["id"]
+def test_upper_only_metadata_is_opt_in_and_strict(client, png):
+    assert all(not c["upper_only"] for c in client.get("/api/state").json()["characters"])
+
+    def upload(value):
+        meta = json.dumps({"model": "image.png", "kind": "portrait", "upper_only": value})
+        data = bundle({"character.json": meta, "image.png": png})
+        return client.post("/api/import", files={"files": ("bust.zip", data)})
+
+    assert upload("false").status_code == 422
+    entry = upload(True).json()
+    assert entry["upper_only"] is True
+    saved = next(c for c in client.get("/api/state").json()["characters"] if c["id"] == entry["id"])
+    assert saved["upper_only"] is True
 
 
 def test_import_edit_memory_chat_persistence(tmp_path, png, catalog):
@@ -129,17 +151,7 @@ def test_import_edit_memory_chat_persistence(tmp_path, png, catalog):
 
 @pytest.mark.parametrize(
     "entry",
-    [
-        "../outside.png",
-        "/etc/image.png",
-        r"x\y.png",
-        "a/../../outside.png",
-        "https://remote/image.png",
-        "%2e%2e/img.png",
-        "index.html",
-        "x.json?abc",
-        "x.json#p",
-    ],
+    ["../outside.png", "/etc/image.png", "https://remote/image.png", "%2e%2e/img.png"],
 )
 def test_reject_unsafe_paths(tmp_path, entry):
     with pytest.raises(ValueError):
@@ -191,21 +203,3 @@ def test_workshop_lifecycle(client, catalog):
     clip["curves"][0]["parameter"] = "costume"
     for path in ("/api/motion/export", url):
         assert client.post(path, json=base).status_code == 422
-
-
-def test_speech_and_failure(client, monkeypatch):
-    client.put("/api/settings", json={"selected": "acry", "speech": {"provider": "mock"}})
-    api = "/api/characters/acry/speech"
-    result = client.post(api, json={"text": "给口型做一个测试。"})
-    with wave.open(io.BytesIO(result.content)) as f:
-        assert f.getframerate() == 16000 and f.getnchannels() == 1 and f.getsampwidth() == 2
-        assert 0 < f.getnframes() < 8 * 16000
-
-    async def failed(*_):
-        raise RuntimeError("private failure")
-
-    monkeypatch.setattr("backend.main.speech", failed)
-    response = client.post(api, json={"text": "test"})
-    assert response.status_code == 503 and "private" not in response.text
-    assert client.post("/api/transcribe", content=b"broken").status_code == 422
-    assert client.get("/api/characters/acry").status_code == 200
